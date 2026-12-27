@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+
+import type { Bot } from 'grammy';
+import type { BotFullInfo, CallbackQuery, Message, Update, User } from 'grammy/types';
+import type { DatabaseSync } from 'node:sqlite';
+
+import { createBot } from '../src/bot/index.ts';
+import { AccessRepository } from '../src/db/access.ts';
+import { openDatabase } from '../src/db/connection.ts';
+import { IdeaRepository } from '../src/db/ideas.ts';
+
+export const TEST_BOT_TOKEN = '123456:TEST-token';
+
+export const TEST_BOT_INFO: BotFullInfo = {
+  id: 999,
+  is_bot: true,
+  first_name: 'Idea Test Bot',
+  username: 'idea_test_bot',
+  can_join_groups: false,
+  can_read_all_group_messages: false,
+  supports_guest_queries: false,
+  supports_inline_queries: false,
+  needs_inline_query_location: false,
+  can_connect_to_business: false,
+  has_main_web_app: false,
+  has_topics_enabled: false,
+  allows_users_to_create_topics: false,
+  has_topic_sidebar: false,
+  can_manage_bots: false,
+  supports_join_request_queries: false,
+};
+
+let nextUpdateId = 1;
+let nextCallbackId = 1;
+
+export function makeUser(id: number, firstName = 'Test'): User {
+  return { id, is_bot: false, first_name: firstName };
+}
+
+const botUser: User = {
+  id: TEST_BOT_INFO.id,
+  is_bot: true,
+  first_name: TEST_BOT_INFO.first_name,
+  username: TEST_BOT_INFO.username,
+};
+
+export interface MessageUpdateOptions {
+  messageId?: number;
+  chatId?: number;
+}
+
+export function messageUpdate(
+  userId: number,
+  text: string,
+  options: MessageUpdateOptions = {},
+): Update {
+  const message: Message & Update.NonChannel = {
+    message_id: options.messageId ?? 1,
+    date: Math.floor(Date.now() / 1000),
+    chat: { id: options.chatId ?? userId, type: 'private', first_name: 'Test' },
+    from: makeUser(userId),
+    text,
+  };
+
+  const commandMatch = /^\/[A-Za-z0-9_]+(?:@\S+)?(?:\s|$)/.exec(text);
+  if (commandMatch !== null) {
+    message.entities = [
+      { type: 'bot_command', offset: 0, length: commandMatch[0].trimEnd().length },
+    ];
+  }
+
+  return { update_id: nextUpdateId++, message };
+}
+
+export interface CallbackUpdateOptions {
+  messageId?: number;
+  messageText?: string;
+}
+
+export function callbackUpdate(
+  userId: number,
+  data: string,
+  options: CallbackUpdateOptions = {},
+): Update {
+  const message: Message = {
+    message_id: options.messageId ?? 1,
+    date: Math.floor(Date.now() / 1000),
+    chat: { id: userId, type: 'private', first_name: 'Test' },
+    from: botUser,
+    text: options.messageText ?? 'Карточка или список идей',
+  };
+  const callbackQuery: CallbackQuery = {
+    id: `callback-${nextCallbackId++}`,
+    from: makeUser(userId),
+    chat_instance: 'test-instance',
+    data,
+    message: message as CallbackQuery['message'],
+  };
+  return { update_id: nextUpdateId++, callback_query: callbackQuery };
+}
+
+export async function sendMessage(
+  bot: Bot,
+  userId: number,
+  text: string,
+  options?: MessageUpdateOptions,
+): Promise<void> {
+  await bot.handleUpdate(messageUpdate(userId, text, options));
+}
+
+export async function clickButton(
+  bot: Bot,
+  userId: number,
+  data: string,
+  options?: CallbackUpdateOptions,
+): Promise<void> {
+  await bot.handleUpdate(callbackUpdate(userId, data, options));
+}
+
+export type EditMessageBehavior = 'ok' | 'not-modified' | 'unavailable';
+
+export interface ApiCall {
+  method: string;
+  payload: Record<string, unknown>;
+}
+
+export interface ApiStub {
+  calls: ApiCall[];
+  setEditBehavior(behavior: EditMessageBehavior): void;
+  clear(): void;
+  callsOf(method: string): ApiCall[];
+  lastCall(method: string): ApiCall | undefined;
+}
+
+const NOT_MODIFIED_DESCRIPTION =
+  'Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message';
+
+/**
+ * Подменяет исходящие вызовы Telegram Bot API: запоминает их и не ходит в сеть.
+ */
+export function installApiStub(bot: Bot): ApiStub {
+  const calls: ApiCall[] = [];
+  let editBehavior: EditMessageBehavior = 'ok';
+
+  bot.api.config.use(async (_prev, method, payload) => {
+    calls.push({ method, payload: payload as Record<string, unknown> });
+
+    if (method === 'editMessageText' && editBehavior === 'not-modified') {
+      return { ok: false, error_code: 400, description: NOT_MODIFIED_DESCRIPTION } as never;
+    }
+    if (method === 'editMessageText' && editBehavior === 'unavailable') {
+      return {
+        ok: false,
+        error_code: 400,
+        description: 'Bad Request: message to edit not found',
+      } as never;
+    }
+
+    return { ok: true, result: true } as never;
+  });
+
+  return {
+    calls,
+    setEditBehavior(behavior) {
+      editBehavior = behavior;
+    },
+    clear() {
+      calls.length = 0;
+    },
+    callsOf(method) {
+      return calls.filter((call) => call.method === method);
+    },
+    lastCall(method) {
+      for (let index = calls.length - 1; index >= 0; index -= 1) {
+        if (calls[index].method === method) return calls[index];
+      }
+      return undefined;
+    },
+  };
+}
+
+export function sentTexts(api: ApiStub): string[] {
+  return api.callsOf('sendMessage').map((call) => String(call.payload.text));
+}
+
+export function lastSentText(api: ApiStub): string {
+  const calls = api.callsOf('sendMessage');
+  const last = calls[calls.length - 1];
+  assert.ok(last, 'ожидался вызов sendMessage, но его не было');
+  return String(last.payload.text);
+}
+
+export function lastEditedText(api: ApiStub): string {
+  const calls = api.callsOf('editMessageText');
+  const last = calls[calls.length - 1];
+  assert.ok(last, 'ожидался вызов editMessageText, но его не было');
+  return String(last.payload.text);
+}
+
+export function lastCallbackAnswer(api: ApiStub): Record<string, unknown> {
+  const call = api.lastCall('answerCallbackQuery');
+  assert.ok(call, 'ожидался вызов answerCallbackQuery, но его не было');
+  return call.payload;
+}
+
+export interface TestBot {
+  bot: Bot;
+  api: ApiStub;
+  db: DatabaseSync;
+  ideas: IdeaRepository;
+  accessRepo: AccessRepository;
+  close(): void;
+}
+
+export interface CreateTestBotOptions {
+  dbPath?: string;
+  allowedUserIds?: number[];
+  now?: () => Date;
+}
+
+export function createTestBot(options: CreateTestBotOptions = {}): TestBot {
+  const db = openDatabase(options.dbPath ?? ':memory:');
+  const ideas = new IdeaRepository(db, options.now);
+  const accessRepo = new AccessRepository(db, options.now);
+  const bot = createBot({
+    botToken: TEST_BOT_TOKEN,
+    allowedUserIds: options.allowedUserIds ?? [],
+    ideas,
+    accessRepo,
+    botInfo: TEST_BOT_INFO,
+  });
+  const api = installApiStub(bot);
+
+  return {
+    bot,
+    api,
+    db,
+    ideas,
+    accessRepo,
+    close() {
+      db.close();
+    },
+  };
+}

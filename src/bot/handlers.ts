@@ -1,0 +1,204 @@
+import type { Bot, Context } from 'grammy';
+
+import type { Idea, IdeaRepository } from '../db/ideas.ts';
+import { isStatusCode, statusLabel } from '../domain/status.ts';
+import type { AccessService } from '../services/access.ts';
+import { ADD_DESCRIPTION_MAX_LENGTH, ADD_TITLE_MAX_LENGTH, AddFlow } from './add-flow.ts';
+import * as texts from './texts.ts';
+import {
+  ADD_SKIP_CALLBACK,
+  cardKeyboard,
+  formatCard,
+  listKeyboard,
+  listMessageText,
+  skipKeyboard,
+  truncateText,
+} from './views.ts';
+
+export interface HandlerDeps {
+  ideas: IdeaRepository;
+  access: AccessService;
+  addFlow: AddFlow;
+}
+
+/**
+ * Возвращает имя команды из текста сообщения (без `@username` бота) или null.
+ */
+export function parseCommandName(text: string | undefined): string | null {
+  if (text === undefined) return null;
+  const match = /^\/([A-Za-z0-9_]+)(?:@\S+)?(?:\s|$)/.exec(text);
+  return match === null ? null : match[1].toLowerCase();
+}
+
+export function isMessageNotModifiedError(error: unknown): boolean {
+  return error instanceof Error && /message is not modified/i.test(error.message);
+}
+
+function senderId(ctx: Context): number {
+  const id = ctx.from?.id;
+  if (id === undefined) throw new Error('Обновление без отправителя');
+  return id;
+}
+
+function parseIdeaId(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
+  const { ideas, addFlow } = deps;
+
+  /**
+   * Показывает карточку идеи: редактирует сообщение с кнопкой (список или карточку),
+   * а если редактирование невозможно или не требуется — отправляет новым сообщением.
+   */
+  async function showCard(ctx: Context, idea: Idea): Promise<void> {
+    const text = formatCard(idea);
+    const options = { reply_markup: cardKeyboard(idea) };
+
+    if (ctx.callbackQuery?.message !== undefined) {
+      try {
+        await ctx.editMessageText(text, options);
+        return;
+      } catch (error) {
+        if (isMessageNotModifiedError(error)) return;
+      }
+    }
+
+    await ctx.reply(text, options);
+  }
+
+  async function saveIdea(
+    ctx: Context,
+    userId: number,
+    title: string,
+    description: string,
+  ): Promise<void> {
+    addFlow.clear(userId);
+    const idea = ideas.create(userId, { title, description });
+    await showCard(ctx, idea);
+  }
+
+  bot.command('start', async (ctx) => {
+    addFlow.clear(senderId(ctx));
+    await ctx.reply(texts.WELCOME_TEXT);
+  });
+
+  bot.command('help', async (ctx) => {
+    addFlow.clear(senderId(ctx));
+    await ctx.reply(texts.HELP_TEXT);
+  });
+
+  bot.command('list', async (ctx) => {
+    const userId = senderId(ctx);
+    addFlow.clear(userId);
+
+    const list = ideas.listByOwner(userId);
+    if (list.length === 0) {
+      await ctx.reply(texts.EMPTY_LIST_TEXT);
+      return;
+    }
+    await ctx.reply(listMessageText(list.length), { reply_markup: listKeyboard(list) });
+  });
+
+  bot.command('add', async (ctx) => {
+    addFlow.start(senderId(ctx));
+    await ctx.reply(texts.ADD_TITLE_PROMPT);
+  });
+
+  bot.command('cancel', async (ctx) => {
+    const cancelled = addFlow.clear(senderId(ctx));
+    await ctx.reply(cancelled ? texts.ADD_CANCELLED_TEXT : texts.NOTHING_TO_CANCEL_TEXT);
+  });
+
+  bot.on('message:text', async (ctx) => {
+    const userId = senderId(ctx);
+    const rawText = ctx.message.text;
+
+    // Неизвестная команда сбрасывает незавершённый ввод и показывает подсказку.
+    if (parseCommandName(rawText) !== null) {
+      addFlow.clear(userId);
+      await ctx.reply(texts.UNKNOWN_INPUT_TEXT);
+      return;
+    }
+
+    const state = addFlow.get(userId);
+    if (state === undefined) {
+      await ctx.reply(texts.UNKNOWN_INPUT_TEXT);
+      return;
+    }
+
+    if (state.step === 'title') {
+      const title = truncateText(rawText.trim(), ADD_TITLE_MAX_LENGTH);
+      if (title === '') {
+        await ctx.reply(texts.EMPTY_TITLE_PROMPT);
+        return;
+      }
+      addFlow.advanceToDescription(userId, title);
+      await ctx.reply(texts.addDescriptionPrompt(title), { reply_markup: skipKeyboard() });
+      return;
+    }
+
+    const description = truncateText(rawText.trim(), ADD_DESCRIPTION_MAX_LENGTH);
+    await saveIdea(ctx, userId, state.title, description);
+  });
+
+  async function handleSkip(ctx: Context, userId: number): Promise<void> {
+    const state = addFlow.get(userId);
+    if (state === undefined || state.step !== 'description') {
+      await ctx.answerCallbackQuery({ text: texts.ADD_SKIP_STALE_TEXT, show_alert: true });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    await saveIdea(ctx, userId, state.title, '');
+  }
+
+  bot.on('callback_query:data', async (ctx) => {
+    const userId = senderId(ctx);
+    const data = ctx.callbackQuery.data;
+
+    if (data === ADD_SKIP_CALLBACK) {
+      await handleSkip(ctx, userId);
+      return;
+    }
+
+    if (data.startsWith('open:')) {
+      const ideaId = parseIdeaId(data.slice('open:'.length));
+      const idea = ideaId === null ? null : ideas.getByIdForOwner(ideaId, userId);
+      if (idea === null) {
+        await ctx.answerCallbackQuery({ text: texts.IDEA_NOT_FOUND_TEXT, show_alert: true });
+        return;
+      }
+      await ctx.answerCallbackQuery();
+      await showCard(ctx, idea);
+      return;
+    }
+
+    if (data.startsWith('status:')) {
+      const [, rawId = '', statusCode = ''] = data.split(':');
+      const ideaId = parseIdeaId(rawId);
+      if (ideaId === null) {
+        await ctx.answerCallbackQuery({ text: texts.IDEA_NOT_FOUND_TEXT, show_alert: true });
+        return;
+      }
+      if (!isStatusCode(statusCode)) {
+        await ctx.answerCallbackQuery({ text: texts.UNKNOWN_STATUS_TEXT });
+        return;
+      }
+
+      const updated = ideas.updateStatus(ideaId, userId, statusCode);
+      if (updated === null) {
+        await ctx.answerCallbackQuery({ text: texts.IDEA_NOT_FOUND_TEXT, show_alert: true });
+        return;
+      }
+      await ctx.answerCallbackQuery({
+        text: texts.statusChangedText(statusLabel(updated.status)),
+      });
+      await showCard(ctx, updated);
+      return;
+    }
+
+    await ctx.answerCallbackQuery({ text: texts.UNKNOWN_ACTION_TEXT });
+  });
+}
