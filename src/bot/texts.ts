@@ -39,3 +39,15 @@ export function addDescriptionPrompt(title: string): string {
 export function statusChangedText(label: string): string {
   return `Статус: ${label}`;
 }
+
+export const REMIND_DELAY_PROMPT =
+  'Через сколько напомнить? Напишите число и единицу: 30м, 2ч, 3д, 1н. Для отмены отправьте /cancel.';
+
+export const REMIND_DELAY_INVALID =
+  'Не понял срок. Напишите число и единицу: 30м, 2ч, 3д, 1н. Для отмены отправьте /cancel.';
+
+export const REMIND_CANCELLED_TEXT = 'Установка напоминания отменена.';
+
+export function reminderSetText(dateText: string): string {
+  return `✅ Напоминание установлено на ${dateText}.`;
+}

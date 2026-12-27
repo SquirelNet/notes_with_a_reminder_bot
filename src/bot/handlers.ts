@@ -1,14 +1,18 @@
 import type { Bot, Context } from 'grammy';
 
 import type { Idea, IdeaRepository } from '../db/ideas.ts';
+import type { ReminderRepository } from '../db/reminders.ts';
+import { parseReminderDelay } from '../domain/reminder.ts';
 import { isStatusCode, statusLabel } from '../domain/status.ts';
 import type { AccessService } from '../services/access.ts';
 import { ADD_DESCRIPTION_MAX_LENGTH, ADD_TITLE_MAX_LENGTH, AddFlow } from './add-flow.ts';
+import type { ReminderFlow } from './reminder-flow.ts';
 import * as texts from './texts.ts';
 import {
   ADD_SKIP_CALLBACK,
   cardKeyboard,
   formatCard,
+  formatReminderTime,
   listKeyboard,
   listMessageText,
   skipKeyboard,
@@ -19,6 +23,9 @@ export interface HandlerDeps {
   ideas: IdeaRepository;
   access: AccessService;
   addFlow: AddFlow;
+  reminders: ReminderRepository;
+  reminderFlow: ReminderFlow;
+  now: () => Date;
 }
 
 /**
@@ -47,15 +54,16 @@ function parseIdeaId(raw: string): number | null {
 }
 
 export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
-  const { ideas, addFlow } = deps;
+  const { ideas, addFlow, reminders, reminderFlow, now } = deps;
 
   /**
    * Показывает карточку идеи: редактирует сообщение с кнопкой (список или карточку),
    * а если редактирование невозможно или не требуется — отправляет новым сообщением.
    */
   async function showCard(ctx: Context, idea: Idea): Promise<void> {
-    const text = formatCard(idea);
-    const options = { reply_markup: cardKeyboard(idea) };
+    const reminder = reminders.getForIdea(idea.id, idea.ownerId);
+    const text = formatCard(idea, reminder);
+    const options = { reply_markup: cardKeyboard(idea, reminder) };
 
     if (ctx.callbackQuery?.message !== undefined) {
       try {
@@ -81,18 +89,23 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
   }
 
   bot.command('start', async (ctx) => {
-    addFlow.clear(senderId(ctx));
+    const userId = senderId(ctx);
+    addFlow.clear(userId);
+    reminderFlow.clear(userId);
     await ctx.reply(texts.WELCOME_TEXT);
   });
 
   bot.command('help', async (ctx) => {
-    addFlow.clear(senderId(ctx));
+    const userId = senderId(ctx);
+    addFlow.clear(userId);
+    reminderFlow.clear(userId);
     await ctx.reply(texts.HELP_TEXT);
   });
 
   bot.command('list', async (ctx) => {
     const userId = senderId(ctx);
     addFlow.clear(userId);
+    reminderFlow.clear(userId);
 
     const list = ideas.listByOwner(userId);
     if (list.length === 0) {
@@ -103,13 +116,23 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
   });
 
   bot.command('add', async (ctx) => {
-    addFlow.start(senderId(ctx));
+    const userId = senderId(ctx);
+    reminderFlow.clear(userId);
+    addFlow.start(userId);
     await ctx.reply(texts.ADD_TITLE_PROMPT);
   });
 
   bot.command('cancel', async (ctx) => {
-    const cancelled = addFlow.clear(senderId(ctx));
-    await ctx.reply(cancelled ? texts.ADD_CANCELLED_TEXT : texts.NOTHING_TO_CANCEL_TEXT);
+    const userId = senderId(ctx);
+    const addCancelled = addFlow.clear(userId);
+    const reminderCancelled = reminderFlow.clear(userId);
+    if (addCancelled) {
+      await ctx.reply(texts.ADD_CANCELLED_TEXT);
+    } else if (reminderCancelled) {
+      await ctx.reply(texts.REMIND_CANCELLED_TEXT);
+    } else {
+      await ctx.reply(texts.NOTHING_TO_CANCEL_TEXT);
+    }
   });
 
   bot.on('message:text', async (ctx) => {
@@ -119,7 +142,33 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
     // Неизвестная команда сбрасывает незавершённый ввод и показывает подсказку.
     if (parseCommandName(rawText) !== null) {
       addFlow.clear(userId);
+      reminderFlow.clear(userId);
       await ctx.reply(texts.UNKNOWN_INPUT_TEXT);
+      return;
+    }
+
+    const reminderState = reminderFlow.get(userId);
+    if (reminderState !== undefined) {
+      const minutes = parseReminderDelay(rawText);
+      if (minutes === null) {
+        await ctx.reply(texts.REMIND_DELAY_INVALID);
+        return;
+      }
+
+      const idea = ideas.getByIdForOwner(reminderState.ideaId, userId);
+      if (idea === null) {
+        reminderFlow.clear(userId);
+        await ctx.reply(texts.IDEA_NOT_FOUND_TEXT);
+        return;
+      }
+
+      const remindAt = new Date(now().getTime() + minutes * 60_000);
+      const reminder = reminders.setForIdea(idea.id, userId, remindAt.toISOString());
+      reminderFlow.clear(userId);
+      await ctx.reply(texts.reminderSetText(formatReminderTime(reminder.remindAt)));
+      await ctx.reply(formatCard(idea, reminder), {
+        reply_markup: cardKeyboard(idea, reminder),
+      });
       return;
     }
 
@@ -160,6 +209,20 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
 
     if (data === ADD_SKIP_CALLBACK) {
       await handleSkip(ctx, userId);
+      return;
+    }
+
+    if (data.startsWith('remind:')) {
+      const ideaId = parseIdeaId(data.slice('remind:'.length));
+      const idea = ideaId === null ? null : ideas.getByIdForOwner(ideaId, userId);
+      if (idea === null) {
+        await ctx.answerCallbackQuery({ text: texts.IDEA_NOT_FOUND_TEXT, show_alert: true });
+        return;
+      }
+      addFlow.clear(userId);
+      reminderFlow.start(userId, idea.id);
+      await ctx.answerCallbackQuery();
+      await ctx.reply(texts.REMIND_DELAY_PROMPT);
       return;
     }
 

@@ -11,9 +11,13 @@ import {
   HELP_TEXT,
   IDEA_NOT_FOUND_TEXT,
   NOTHING_TO_CANCEL_TEXT,
+  REMIND_CANCELLED_TEXT,
+  REMIND_DELAY_INVALID,
+  REMIND_DELAY_PROMPT,
   UNKNOWN_INPUT_TEXT,
   WELCOME_TEXT,
   addDescriptionPrompt,
+  reminderSetText,
   statusChangedText,
 } from '../src/bot/texts.ts';
 
@@ -71,5 +75,32 @@ describe('тексты бота', () => {
 
   it('сообщение о смене статуса содержит подпись статуса', () => {
     assert.equal(statusChangedText('🔨 В работе'), 'Статус: 🔨 В работе');
+  });
+
+  it('приглашение ввести срок содержит примеры всех единиц и /cancel', () => {
+    assert.match(REMIND_DELAY_PROMPT, /Через сколько напомнить/);
+    for (const example of ['30м', '2ч', '3д', '1н']) {
+      assert.ok(REMIND_DELAY_PROMPT.includes(example), example);
+    }
+    assert.ok(REMIND_DELAY_PROMPT.includes('/cancel'));
+  });
+
+  it('текст ошибки срока содержит примеры, /cancel и сообщает, что срок не понят', () => {
+    assert.match(REMIND_DELAY_INVALID, /Не понял срок/);
+    for (const example of ['30м', '2ч', '3д', '1н']) {
+      assert.ok(REMIND_DELAY_INVALID.includes(example), example);
+    }
+    assert.ok(REMIND_DELAY_INVALID.includes('/cancel'));
+  });
+
+  it('отмена установки напоминания сообщает об отмене', () => {
+    assert.match(REMIND_CANCELLED_TEXT, /отмен/i);
+  });
+
+  it('подтверждение установки напоминания содержит дату и время', () => {
+    assert.equal(
+      reminderSetText('01.03.2026, 18:30'),
+      '✅ Напоминание установлено на 01.03.2026, 18:30.',
+    );
   });
 });

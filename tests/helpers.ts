@@ -8,6 +8,7 @@ import { createBot } from '../src/bot/index.ts';
 import { AccessRepository } from '../src/db/access.ts';
 import { openDatabase } from '../src/db/connection.ts';
 import { IdeaRepository } from '../src/db/ideas.ts';
+import { ReminderRepository } from '../src/db/reminders.ts';
 
 export const TEST_BOT_TOKEN = '123456:TEST-token';
 
@@ -118,6 +119,7 @@ export async function clickButton(
 }
 
 export type EditMessageBehavior = 'ok' | 'not-modified' | 'unavailable';
+export type SendMessageBehavior = 'ok' | 'fail';
 
 export interface ApiCall {
   method: string;
@@ -127,6 +129,7 @@ export interface ApiCall {
 export interface ApiStub {
   calls: ApiCall[];
   setEditBehavior(behavior: EditMessageBehavior): void;
+  setSendBehavior(behavior: SendMessageBehavior): void;
   clear(): void;
   callsOf(method: string): ApiCall[];
   lastCall(method: string): ApiCall | undefined;
@@ -141,6 +144,7 @@ const NOT_MODIFIED_DESCRIPTION =
 export function installApiStub(bot: Bot): ApiStub {
   const calls: ApiCall[] = [];
   let editBehavior: EditMessageBehavior = 'ok';
+  let sendBehavior: SendMessageBehavior = 'ok';
 
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
@@ -155,6 +159,13 @@ export function installApiStub(bot: Bot): ApiStub {
         description: 'Bad Request: message to edit not found',
       } as never;
     }
+    if (method === 'sendMessage' && sendBehavior === 'fail') {
+      return {
+        ok: false,
+        error_code: 403,
+        description: 'Forbidden: bot was blocked by the user',
+      } as never;
+    }
 
     return { ok: true, result: true } as never;
   });
@@ -163,6 +174,9 @@ export function installApiStub(bot: Bot): ApiStub {
     calls,
     setEditBehavior(behavior) {
       editBehavior = behavior;
+    },
+    setSendBehavior(behavior) {
+      sendBehavior = behavior;
     },
     clear() {
       calls.length = 0;
@@ -209,6 +223,7 @@ export interface TestBot {
   db: DatabaseSync;
   ideas: IdeaRepository;
   accessRepo: AccessRepository;
+  reminders: ReminderRepository;
   close(): void;
 }
 
@@ -222,11 +237,14 @@ export function createTestBot(options: CreateTestBotOptions = {}): TestBot {
   const db = openDatabase(options.dbPath ?? ':memory:');
   const ideas = new IdeaRepository(db, options.now);
   const accessRepo = new AccessRepository(db, options.now);
+  const reminders = new ReminderRepository(db, options.now);
   const bot = createBot({
     botToken: TEST_BOT_TOKEN,
     allowedUserIds: options.allowedUserIds ?? [],
     ideas,
     accessRepo,
+    reminders,
+    now: options.now,
     botInfo: TEST_BOT_INFO,
   });
   const api = installApiStub(bot);
@@ -237,6 +255,7 @@ export function createTestBot(options: CreateTestBotOptions = {}): TestBot {
     db,
     ideas,
     accessRepo,
+    reminders,
     close() {
       db.close();
     },

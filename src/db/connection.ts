@@ -21,6 +21,15 @@ CREATE TABLE IF NOT EXISTS allowed_users (
   telegram_id INTEGER PRIMARY KEY,
   added_at    TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS reminders (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  idea_id    INTEGER NOT NULL UNIQUE REFERENCES ideas(id) ON DELETE CASCADE,
+  owner_id   INTEGER NOT NULL,
+  remind_at  TEXT    NOT NULL,
+  created_at TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reminders_remind_at ON reminders(remind_at);
 `;
 
 /**

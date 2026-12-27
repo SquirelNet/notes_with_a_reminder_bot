@@ -5,6 +5,8 @@ import { ConfigError, loadConfig, type AppConfig } from './config.ts';
 import { AccessRepository } from './db/access.ts';
 import { openDatabase } from './db/connection.ts';
 import { IdeaRepository } from './db/ideas.ts';
+import { ReminderRepository } from './db/reminders.ts';
+import { startReminderScheduler } from './services/reminders.ts';
 
 dotenv.config({ quiet: true });
 
@@ -22,11 +24,13 @@ async function main(): Promise<void> {
   }
 
   const db = openDatabase(config.dbPath);
+  const reminders = new ReminderRepository(db);
   const bot = createBot({
     botToken: config.botToken,
     allowedUserIds: config.allowedUserIds,
     ideas: new IdeaRepository(db),
     accessRepo: new AccessRepository(db),
+    reminders,
   });
 
   bot.catch((error) => {
@@ -40,6 +44,9 @@ async function main(): Promise<void> {
     void bot.stop();
   });
 
+  // Планировщик сразу проверяет просроченные напоминания, затем — каждые 15 секунд.
+  const scheduler = startReminderScheduler(bot, reminders);
+
   try {
     await bot.start({
       onStart: (me) => {
@@ -47,6 +54,7 @@ async function main(): Promise<void> {
       },
     });
   } finally {
+    scheduler.stop();
     db.close();
   }
 }

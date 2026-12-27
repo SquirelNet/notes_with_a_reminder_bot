@@ -1,4 +1,5 @@
 import type { Idea } from '../db/ideas.ts';
+import type { Reminder } from '../db/reminders.ts';
 import { STATUS_LIST, getStatus, statusLabel } from '../domain/status.ts';
 
 export interface InlineKeyboardButton {
@@ -13,6 +14,9 @@ export interface InlineKeyboardMarkup {
 export const LIST_LIMIT = 20;
 export const TITLE_BUTTON_MAX_LENGTH = 40;
 export const ADD_SKIP_CALLBACK = 'add:skip';
+export const REMIND_BUTTON_TEXT = '⏰ Напомнить';
+export const REMIND_EDIT_BUTTON_TEXT = '⏰ Изменить напоминание';
+export const REMINDER_NOTIFICATION_HEADER = '⏰ Напоминание!';
 
 export function openIdeaCallback(ideaId: number): string {
   return `open:${ideaId}`;
@@ -20,6 +24,10 @@ export function openIdeaCallback(ideaId: number): string {
 
 export function setStatusCallback(ideaId: number, status: string): string {
   return `status:${ideaId}:${status}`;
+}
+
+export function remindIdeaCallback(ideaId: number): string {
+  return `remind:${ideaId}`;
 }
 
 /**
@@ -32,19 +40,41 @@ export function truncateText(text: string, maxLength: number): string {
   return `${chars.slice(0, maxLength - 1).join('')}…`;
 }
 
-export function formatCard(idea: Idea): string {
+/**
+ * Форматирует момент напоминания в локальном времени сервера: «ДД.ММ.ГГГГ, ЧЧ:ММ».
+ */
+export function formatReminderTime(remindAtIso: string): string {
+  const date = new Date(remindAtIso);
+  if (Number.isNaN(date.getTime())) return remindAtIso;
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatCard(idea: Idea, reminder?: Reminder | null): string {
   const header = `#${idea.id} · ${statusLabel(idea.status)}`;
   const lines = [header, idea.title];
   if (idea.description.trim() !== '') {
     lines.push('', idea.description);
   }
+  if (reminder !== undefined && reminder !== null) {
+    lines.push('', `⏰ Напоминание: ${formatReminderTime(reminder.remindAt)}`);
+  }
   return lines.join('\n');
 }
 
 /**
- * Inline-клавиатура карточки: по кнопке на каждый статус, кроме текущего, по две в ряд.
+ * Текст уведомления, которое приходит в срок: шапка и карточка идеи
+ * (без строки напоминания — оно уже сработало и удаляется).
  */
-export function cardKeyboard(idea: Idea): InlineKeyboardMarkup {
+export function formatReminderNotification(idea: Idea): string {
+  return `${REMINDER_NOTIFICATION_HEADER}\n\n${formatCard(idea)}`;
+}
+
+/**
+ * Inline-клавиатура карточки: статусы, кроме текущего, по две в ряд,
+ * и отдельным рядом кнопка напоминания.
+ */
+export function cardKeyboard(idea: Idea, reminder?: Reminder | null): InlineKeyboardMarkup {
   const buttons: InlineKeyboardButton[] = STATUS_LIST.filter(
     (meta) => meta.code !== idea.status,
   ).map((meta) => ({
@@ -56,6 +86,14 @@ export function cardKeyboard(idea: Idea): InlineKeyboardMarkup {
   for (let i = 0; i < buttons.length; i += 2) {
     rows.push(buttons.slice(i, i + 2));
   }
+
+  rows.push([
+    {
+      text: reminder !== undefined && reminder !== null ? REMIND_EDIT_BUTTON_TEXT : REMIND_BUTTON_TEXT,
+      callback_data: remindIdeaCallback(idea.id),
+    },
+  ]);
+
   return { inline_keyboard: rows };
 }
 
