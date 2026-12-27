@@ -1,0 +1,12 @@
+.git
+.github
+node_modules
+data
+.env
+*.log
+openspec
+tests
+deploy
+DEPLOY.md
+README.md
+TECH_DEBT.md

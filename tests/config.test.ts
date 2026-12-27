@@ -44,6 +44,29 @@ describe('loadConfig', () => {
   it('падает с понятной ошибкой, если BOT_TOKEN пустой', () => {
     assert.throws(() => loadConfig({ BOT_TOKEN: '   ' }), /BOT_TOKEN/);
   });
+
+  it('в production требует явно задать ALLOWED_USER_IDS', () => {
+    assert.throws(
+      () => loadConfig({ BOT_TOKEN: 'token', NODE_ENV: 'production' }),
+      (error: unknown) => {
+        assert.ok(error instanceof ConfigError);
+        assert.match(error.message, /ALLOWED_USER_IDS/);
+        return true;
+      },
+    );
+    assert.throws(
+      () => loadConfig({ BOT_TOKEN: 'token', NODE_ENV: 'production', ALLOWED_USER_IDS: ' , ' }),
+      /ALLOWED_USER_IDS/,
+    );
+    assert.deepEqual(
+      loadConfig({ BOT_TOKEN: 'token', NODE_ENV: 'production', ALLOWED_USER_IDS: '111' }).allowedUserIds,
+      [111],
+    );
+  });
+
+  it('вне production разрешает пустой ALLOWED_USER_IDS (захват владельца первым /start)', () => {
+    assert.deepEqual(loadConfig({ BOT_TOKEN: 'token', NODE_ENV: 'development' }).allowedUserIds, []);
+  });
 });
 
 describe('parseAllowedUserIds', () => {

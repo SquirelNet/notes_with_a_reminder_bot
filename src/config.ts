@@ -25,6 +25,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
 
   const allowedUserIds = parseAllowedUserIds(env.ALLOWED_USER_IDS);
+  const isProduction = (env.NODE_ENV ?? '').trim().toLowerCase() === 'production';
+  if (isProduction && allowedUserIds.length === 0) {
+    throw new ConfigError(
+      'ALLOWED_USER_IDS не задан. При NODE_ENV=production укажите Telegram ID разрешённых пользователей, иначе владельцем бота мог бы стать любой первый написавший.',
+    );
+  }
+
   const dbPath = (env.DB_PATH ?? '').trim() || DEFAULT_DB_PATH;
 
   return { botToken, allowedUserIds, dbPath };

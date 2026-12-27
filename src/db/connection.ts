@@ -4,7 +4,12 @@ import { DatabaseSync } from 'node:sqlite';
 
 export type Db = DatabaseSync;
 
-const SCHEMA = `
+export interface Migration {
+  version: number;
+  up(db: DatabaseSync): void;
+}
+
+const BASELINE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS ideas (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id    INTEGER NOT NULL,
@@ -33,7 +38,74 @@ CREATE INDEX IF NOT EXISTS idx_reminders_remind_at ON reminders(remind_at);
 `;
 
 /**
- * Открывает SQLite-базу (файл или `:memory:`) и создаёт схему при первом запуске.
+ * Упорядоченный список миграций схемы. Версии идут подряд с 1.
+ * Уже выпущенные миграции не редактируются — изменения схемы добавляются новой версией.
+ */
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    up(db) {
+      db.exec(BASELINE_SCHEMA);
+    },
+  },
+];
+
+function getUserVersion(db: DatabaseSync): number {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version?: number | bigint } | undefined;
+  const version = Number(row?.user_version ?? 0);
+  if (!Number.isInteger(version) || version < 0) {
+    throw new Error(`Некорректная версия схемы БД: ${String(row?.user_version)}`);
+  }
+  return version;
+}
+
+/**
+ * Применяет ещё не выполненные миграции по порядку, каждую в отдельной транзакции,
+ * и возвращает итоговую версию схемы (`PRAGMA user_version`).
+ */
+export function applyMigrations(
+  db: DatabaseSync,
+  migrations: readonly Migration[] = MIGRATIONS,
+): number {
+  const sorted = [...migrations].sort((a, b) => a.version - b.version);
+  for (let index = 0; index < sorted.length; index += 1) {
+    if (sorted[index].version !== index + 1) {
+      throw new Error('Миграции должны иметь последовательные версии 1, 2, 3, …');
+    }
+  }
+
+  const latest = sorted.at(-1)?.version ?? 0;
+  let current = getUserVersion(db);
+  if (current > latest) {
+    throw new Error(
+      `Версия БД (${current}) новее, чем понимает код бота (${latest}). Обновите код бота.`,
+    );
+  }
+
+  for (const migration of sorted) {
+    if (migration.version <= current) continue;
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      migration.up(db);
+      db.exec(`PRAGMA user_version = ${migration.version}`);
+      db.exec('COMMIT');
+    } catch (error) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Если SQLite уже откатил транзакцию, пробрасываем исходную ошибку.
+      }
+      throw error;
+    }
+    current = migration.version;
+  }
+
+  return current;
+}
+
+/**
+ * Открывает SQLite-базу (файл или `:memory:`) и доводит её схему до актуальной версии.
  */
 export function openDatabase(dbPath: string): DatabaseSync {
   if (dbPath !== ':memory:') {
@@ -44,7 +116,13 @@ export function openDatabase(dbPath: string): DatabaseSync {
   }
 
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
-  return db;
+  try {
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    applyMigrations(db);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }

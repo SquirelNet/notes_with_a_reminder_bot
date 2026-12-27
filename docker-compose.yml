@@ -1,0 +1,18 @@
+services:
+  bot:
+    build: .
+    image: notes_with_a_reminder_bot:latest
+    container_name: notes-with-a-reminder-bot
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      DB_PATH: /app/data/ideas.db
+    volumes:
+      - /var/lib/idea-bot:/app/data
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -6,13 +6,30 @@ import { describe, it } from 'node:test';
 
 import { DatabaseSync } from 'node:sqlite';
 
-import { openDatabase } from '../src/db/connection.ts';
+import {
+  MIGRATIONS,
+  applyMigrations,
+  openDatabase,
+  type Migration,
+} from '../src/db/connection.ts';
 
 function objectNames(db: ReturnType<typeof openDatabase>, type: 'table' | 'index'): string[] {
   const rows = db
     .prepare('SELECT name FROM sqlite_master WHERE type = ? ORDER BY name')
     .all(type) as Array<{ name: string }>;
   return rows.map((row) => row.name);
+}
+
+function schemaVersion(db: ReturnType<typeof openDatabase>): number {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  return Number(row.user_version);
+}
+
+function insertIdea(db: ReturnType<typeof openDatabase>, title = 'Идея'): void {
+  db.prepare(
+    `INSERT INTO ideas (owner_id, title, description, status, created_at, updated_at)
+     VALUES (1, ?, '', 'new', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+  ).run(title);
 }
 
 describe('openDatabase', () => {
@@ -32,6 +49,7 @@ describe('openDatabase', () => {
         db.prepare('PRAGMA table_info(reminders)').all() as Array<{ name: string; notnull: number }>
       ).map((column) => column.name);
       assert.deepEqual(reminderColumns, ['id', 'idea_id', 'owner_id', 'remind_at', 'created_at']);
+      assert.equal(schemaVersion(db), 1);
     } finally {
       db.close();
     }
@@ -81,11 +99,151 @@ describe('openDatabase', () => {
         ).run();
         const count = db.prepare('SELECT COUNT(*) AS count FROM reminders').get() as { count: number };
         assert.equal(Number(count.count), 1);
+        assert.equal(schemaVersion(db), 1);
       } finally {
         db.close();
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('применяет миграции к существующей БД без номера версии и сохраняет данные', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'idea-bot-legacy-db-'));
+    const dbPath = join(dir, 'ideas.db');
+    try {
+      // Старая версия бота создавала таблицы, но не выставляла PRAGMA user_version.
+      const legacy = new DatabaseSync(dbPath);
+      legacy.exec('PRAGMA foreign_keys = ON;');
+      const baseline = MIGRATIONS[0];
+      assert.ok(baseline);
+      baseline.up(legacy);
+      assert.equal(schemaVersion(legacy), 0);
+      insertIdea(legacy, 'Идея до миграции');
+      legacy
+        .prepare(
+          `INSERT INTO reminders (idea_id, owner_id, remind_at, created_at)
+           VALUES (1, 1, '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+        )
+        .run();
+      legacy.close();
+
+      const db = openDatabase(dbPath);
+      try {
+        assert.equal(schemaVersion(db), 1);
+        const idea = db.prepare('SELECT title FROM ideas WHERE id = 1').get() as { title: string };
+        assert.equal(idea.title, 'Идея до миграции');
+        const reminder = db.prepare('SELECT COUNT(*) AS count FROM reminders').get() as { count: number };
+        assert.equal(Number(reminder.count), 1);
+        assert.equal(applyMigrations(db), 1);
+        assert.equal(schemaVersion(db), 1);
+      } finally {
+        db.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('выполняет следующую миграцию в транзакции и сохраняет данные', () => {
+    const db = openDatabase(':memory:');
+    try {
+      insertIdea(db);
+      db.prepare(
+        `INSERT INTO reminders (idea_id, owner_id, remind_at, created_at)
+         VALUES (1, 1, '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+      ).run();
+
+      const addPriority: Migration = {
+        version: 2,
+        up(database) {
+          database.exec(`ALTER TABLE ideas ADD COLUMN priority INTEGER NOT NULL DEFAULT 0`);
+        },
+      };
+
+      assert.equal(applyMigrations(db, [...MIGRATIONS, addPriority]), 2);
+      assert.equal(schemaVersion(db), 2);
+
+      const columns = (
+        db.prepare('PRAGMA table_info(ideas)').all() as Array<{ name: string }>
+      ).map((column) => column.name);
+      assert.ok(columns.includes('priority'));
+      const idea = db.prepare('SELECT title, priority FROM ideas WHERE id = 1').get() as {
+        title: string;
+        priority: number;
+      };
+      assert.equal(idea.title, 'Идея');
+      assert.equal(Number(idea.priority), 0);
+      const reminder = db.prepare('SELECT COUNT(*) AS count FROM reminders').get() as { count: number };
+      assert.equal(Number(reminder.count), 1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('откатывает упавшую миграцию, оставляя версию и данные прежними', () => {
+    const db = openDatabase(':memory:');
+    try {
+      insertIdea(db, 'Важная идея');
+
+      const failing: Migration = {
+        version: 2,
+        up(database) {
+          database.exec('ALTER TABLE ideas ADD COLUMN broken TEXT');
+          throw new Error('миграция не удалась');
+        },
+      };
+
+      assert.throws(
+        () => applyMigrations(db, [...MIGRATIONS, failing]),
+        /миграция не удалась/,
+      );
+      assert.equal(schemaVersion(db), 1);
+      const columns = (
+        db.prepare('PRAGMA table_info(ideas)').all() as Array<{ name: string }>
+      ).map((column) => column.name);
+      assert.ok(!columns.includes('broken'));
+      const row = db.prepare('SELECT title FROM ideas WHERE id = 1').get() as { title: string };
+      assert.equal(row.title, 'Важная идея');
+    } finally {
+      db.close();
+    }
+  });
+
+  it('отказывается работать с БД, версия схемы которой новее кода', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'idea-bot-future-db-'));
+    const dbPath = join(dir, 'ideas.db');
+    try {
+      const future = new DatabaseSync(dbPath);
+      future.exec('PRAGMA user_version = 2;');
+      future.close();
+
+      assert.throws(() => openDatabase(dbPath), /новее, чем понимает код/);
+
+      const check = new DatabaseSync(dbPath);
+      try {
+        assert.equal(
+          Number((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version),
+          2,
+        );
+      } finally {
+        check.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('отклоняет непоследовательные версии миграций до изменения БД', () => {
+    const db = openDatabase(':memory:');
+    try {
+      assert.throws(
+        () => applyMigrations(db, [{ version: 2, up() {} }]),
+        /последовательные версии/,
+      );
+      assert.equal(schemaVersion(db), 1);
+    } finally {
+      db.close();
     }
   });
 
