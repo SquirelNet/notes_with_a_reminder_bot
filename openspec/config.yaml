@@ -1,32 +1,27 @@
 schema: spec-driven
+skillsScope: project
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  Документы изменений (proposal, design, specs, tasks) пиши на русском языке.
+  Служебные слова формата OpenSpec оставляй на английском: заголовки разделов, ADDED/MODIFIED/REMOVED,
+  "### Requirement:", "#### Scenario:", WHEN/THEN, SHALL/MUST.
+  Процесс работы описан в docs/agents/workflow.md, следуй ему.
+  Репозиторий публичный: не пиши в документы токены, ID пользователей и личные данные.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - Указывай номер задачи GitHub и что не входит в изменение
+  specs:
+    - Описывай ошибки и крайние случаи отдельными сценариями
+    - Каждый сценарий должен быть проверяем тестом
+  tasks:
+    - Для каждого сценария из спецификации должна быть задача на тест с тем же названием
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - Веди разработку через скилл tdd, на каждый сценарий спецификации тест с тем же названием
+      - Перед завершением запусти npm run typecheck и npm test, затем закоммить и отправь ветку изменения
+  archive:
+    guidance:
+      - Архивируй в ветке изменения до слияния, затем закоммить и отправь ветку
