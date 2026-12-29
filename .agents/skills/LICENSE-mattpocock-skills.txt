@@ -1,4 +1,4 @@
-Applies to: code-review, codebase-design, diagnosing-bugs, domain-modeling, grill-with-docs, grilling, prototype, tdd (https://github.com/mattpocock/skills). Skill descriptions are translated into Russian.
+Applies to: code-review, codebase-design, diagnosing-bugs, domain-modeling, grill-with-docs, grilling, prototype, tdd, to-tickets (https://github.com/mattpocock/skills). Skill descriptions are translated into Russian.
 
 MIT License
 
