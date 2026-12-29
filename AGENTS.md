@@ -13,3 +13,7 @@
 ### Domain docs
 
 Single-context. См. `docs/agents/domain.md`.
+
+### Workflow
+
+Доработки идут по этапам из `docs/agents/workflow.md`. Прочитай его до начала любой доработки, в том числе при `/grill-with-docs` и скиллах OpenSpec.
