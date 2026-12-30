@@ -48,6 +48,17 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec(BASELINE_SCHEMA);
     },
   },
+  {
+    version: 2,
+    up(db) {
+      // Частичный уникальный индекс: главный администратор может быть только один.
+      db.exec(`
+        ALTER TABLE allowed_users ADD COLUMN is_main_admin INTEGER NOT NULL DEFAULT 0;
+        CREATE UNIQUE INDEX idx_allowed_users_main_admin
+          ON allowed_users(is_main_admin) WHERE is_main_admin = 1;
+      `);
+    },
+  },
 ];
 
 function getUserVersion(db: DatabaseSync): number {

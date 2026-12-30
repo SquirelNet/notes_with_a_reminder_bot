@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 /**
- * Хранит владельца бота, назначенного при первом /start, когда allowlist не задан.
+ * Хранит пользователей бота. Один из них может быть отмечен главным администратором.
  */
 export class AccessRepository {
   private readonly db: DatabaseSync;
@@ -12,23 +12,42 @@ export class AccessRepository {
     this.now = now;
   }
 
-  getOwner(): number | null {
+  isUser(telegramId: number): boolean {
+    return (
+      this.db.prepare('SELECT 1 FROM allowed_users WHERE telegram_id = ?').get(telegramId) !==
+      undefined
+    );
+  }
+
+  addUser(telegramId: number): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO allowed_users (telegram_id, added_at) VALUES (?, ?)')
+      .run(telegramId, this.now().toISOString());
+  }
+
+  getMainAdmin(): number | null {
     const row = this.db
-      .prepare('SELECT telegram_id FROM allowed_users ORDER BY added_at ASC, telegram_id ASC LIMIT 1')
+      .prepare('SELECT telegram_id FROM allowed_users WHERE is_main_admin = 1')
       .get() as { telegram_id: number } | undefined;
     return row === undefined ? null : Number(row.telegram_id);
   }
 
   /**
-   * Назначает владельца, только если его ещё нет.
-   * Возвращает true, если владелец назначен этим вызовом.
+   * Делает пользователя главным администратором, добавляя его при необходимости.
+   * Прежний главный остаётся пользователем.
    */
-  setOwner(telegramId: number): boolean {
-    if (this.getOwner() !== null) return false;
-
-    const result = this.db
-      .prepare('INSERT OR IGNORE INTO allowed_users (telegram_id, added_at) VALUES (?, ?)')
-      .run(telegramId, this.now().toISOString());
-    return Number(result.changes) > 0;
+  setMainAdmin(telegramId: number): void {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('UPDATE allowed_users SET is_main_admin = 0 WHERE is_main_admin = 1').run();
+      this.addUser(telegramId);
+      this.db
+        .prepare('UPDATE allowed_users SET is_main_admin = 1 WHERE telegram_id = ?')
+        .run(telegramId);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 }

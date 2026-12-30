@@ -57,7 +57,7 @@ describe('напоминания на файловой БД через пере�
 
     try {
       // Первый запуск: создаём идею и ставим напоминание через карточку.
-      const first = createTestBot({ dbPath, allowedUserIds: [ownerId], now: clock.now });
+      const first = createTestBot({ dbPath, users: [ownerId], now: clock.now });
       try {
         await sendMessage(first.bot, ownerId, '/add');
         await sendMessage(first.bot, ownerId, 'Позвонить врачу');
@@ -82,7 +82,7 @@ describe('напоминания на файловой БД через пере�
 
       // Второй запуск: бот перезапустился раньше срока; напоминание на месте.
       clock.set('2026-03-01T10:59:00.000Z');
-      const second = createTestBot({ dbPath, allowedUserIds: [ownerId], now: clock.now });
+      const second = createTestBot({ dbPath, users: [ownerId], now: clock.now });
       let scheduler: ReminderScheduler | undefined;
       try {
         const stored = second.reminders.getForIdea(ideaId, ownerId);
@@ -124,7 +124,7 @@ describe('напоминания на файловой БД через пере�
       // Третий запуск: напоминание, срок которого прошёл, пока бот был выключен,
       // доставляется сразу при старте; затем из доставленной карточки ставим новое.
       clock.set('2026-03-01T11:30:00.000Z');
-      const third = createTestBot({ dbPath, allowedUserIds: [ownerId], now: clock.now });
+      const third = createTestBot({ dbPath, users: [ownerId], now: clock.now });
       let overdueScheduler: ReminderScheduler | undefined;
       try {
         await clickButton(third.bot, ownerId, `remind:${ideaId}`, { messageId: 10 });
@@ -139,7 +139,7 @@ describe('напоминания на файловой БД через пере�
 
       // Бот лежал два часа: срок 13:30 уже прошёл, при старте в 15:45 напоминание уходит сразу.
       clock.set('2026-03-01T15:45:00.000Z');
-      const fourth = createTestBot({ dbPath, allowedUserIds: [ownerId], now: clock.now });
+      const fourth = createTestBot({ dbPath, users: [ownerId], now: clock.now });
       try {
         fourth.api.clear();
         overdueScheduler = startReminderScheduler(fourth.bot, fourth.reminders, {
@@ -183,7 +183,7 @@ describe('напоминания на файловой БД через пере�
 
         // И оно тоже доставляется в новый срок после очередного перезапуска.
         clock.set('2026-03-01T16:15:00.000Z');
-        const fifth = createTestBot({ dbPath, allowedUserIds: [ownerId], now: clock.now });
+        const fifth = createTestBot({ dbPath, users: [ownerId], now: clock.now });
         let fifthScheduler: ReminderScheduler | undefined;
         try {
           fifth.api.clear();

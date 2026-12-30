@@ -37,10 +37,10 @@ describe('интеграционный сценарий альфы', () => {
     try {
       const first = createTestBot({ dbPath });
 
-      // Первый запуск без allowlist: первый /start становится владельцем
+      // Первый запуск: главный администратор берётся из настройки
       await sendMessage(first.bot, 1, '/start');
       assert.equal(lastSentText(first.api), WELCOME_TEXT);
-      assert.equal(first.accessRepo.getOwner(), 1);
+      assert.equal(first.accessRepo.getMainAdmin(), 1);
 
       // Идея с описанием
       first.api.clear();
@@ -109,7 +109,7 @@ describe('интеграционный сценарий альфы', () => {
       try {
         await sendMessage(second.bot, 2, '/start');
         assert.equal(lastSentText(second.api), ACCESS_DENIED_TEXT);
-        assert.equal(second.accessRepo.getOwner(), 1);
+        assert.equal(second.accessRepo.getMainAdmin(), 1);
 
         second.api.clear();
         await sendMessage(second.bot, 1, '/start');

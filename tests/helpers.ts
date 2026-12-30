@@ -229,7 +229,10 @@ export interface TestBot {
 
 export interface CreateTestBotOptions {
   dbPath?: string;
-  allowedUserIds?: number[];
+  /** Главный администратор из настройки. */
+  adminUserId?: number;
+  /** Обычные пользователи, заранее записанные в базу. */
+  users?: number[];
   now?: () => Date;
 }
 
@@ -238,9 +241,10 @@ export function createTestBot(options: CreateTestBotOptions = {}): TestBot {
   const ideas = new IdeaRepository(db, options.now);
   const accessRepo = new AccessRepository(db, options.now);
   const reminders = new ReminderRepository(db, options.now);
+  for (const userId of options.users ?? []) accessRepo.addUser(userId);
   const bot = createBot({
     botToken: TEST_BOT_TOKEN,
-    allowedUserIds: options.allowedUserIds ?? [],
+    adminUserId: options.adminUserId ?? 1,
     ideas,
     accessRepo,
     reminders,

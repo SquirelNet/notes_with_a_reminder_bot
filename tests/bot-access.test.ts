@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
-import {
-  ACCESS_DENIED_TEXT,
-  EMPTY_LIST_TEXT,
-  WELCOME_TEXT,
-} from '../src/bot/texts.ts';
+import { ACCESS_DENIED_TEXT, EMPTY_LIST_TEXT, WELCOME_TEXT } from '../src/bot/texts.ts';
+import { loadConfig } from '../src/config.ts';
+import { MIGRATIONS, applyMigrations } from '../src/db/connection.ts';
 import {
   clickButton,
   createTestBot,
@@ -17,136 +16,123 @@ import {
   sendMessage,
 } from './helpers.ts';
 
-describe('доступ по allowlist из настроек', () => {
-  it('пускает пользователя из списка и приветствует его командами', async () => {
-    const test = createTestBot({ allowedUserIds: [100] });
+async function withDbFile(run: (dbPath: string) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'idea-bot-access-'));
+  try {
+    await run(join(dir, 'ideas.db'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe('доступ по списку пользователей в базе', () => {
+  it('Запуск на новой базе', async () => {
+    const test = createTestBot({ adminUserId: 100 });
     try {
-      await sendMessage(test.bot, 100, '/start');
+      await sendMessage(test.bot, 100, '/start@idea_test_bot payload');
 
       assert.equal(lastSentText(test.api), WELCOME_TEXT);
-      assert.ok(lastSentText(test.api).includes('/add'));
-      assert.equal(test.api.callsOf('answerCallbackQuery').length, 0);
+      assert.equal(test.accessRepo.getMainAdmin(), 100);
     } finally {
       test.close();
     }
   });
 
-  it('отказывает постороннему в командах и тексте и не создаёт владельца', async () => {
-    const test = createTestBot({ allowedUserIds: [100] });
+  it('Смена главного администратора', async () => {
+    await withDbFile(async (dbPath) => {
+      createTestBot({ dbPath, adminUserId: 100 }).close();
+
+      const test = createTestBot({ dbPath, adminUserId: 200 });
+      try {
+        assert.equal(test.accessRepo.getMainAdmin(), 200);
+
+        await sendMessage(test.bot, 200, '/start');
+        assert.equal(lastSentText(test.api), WELCOME_TEXT);
+
+        await sendMessage(test.bot, 100, '/list');
+        assert.equal(lastSentText(test.api), EMPTY_LIST_TEXT);
+      } finally {
+        test.close();
+      }
+    });
+  });
+
+  it('Посторонний пользователь', async () => {
+    const test = createTestBot({ adminUserId: 100 });
     try {
-      await sendMessage(test.bot, 300, '/start');
-      assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
-      assert.equal(test.accessRepo.getOwner(), null);
+      const idea = test.ideas.create(100, { title: 'Идея администратора' });
 
-      await sendMessage(test.bot, 300, '/list');
-      assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
+      for (const text of ['/start', '/list', '/add', 'хочу записать идею']) {
+        test.api.clear();
+        await sendMessage(test.bot, 300, text);
+        assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
+      }
 
-      await sendMessage(test.bot, 300, 'хочу записать идею');
-      assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
+      test.api.clear();
+      await clickButton(test.bot, 300, `open:${idea.id}`);
+      assert.equal(lastCallbackAnswer(test.api).text, ACCESS_DENIED_TEXT);
+      assert.equal(test.api.callsOf('editMessageText').length, 0);
+      assert.equal(test.api.callsOf('sendMessage').length, 0);
 
+      assert.equal(test.accessRepo.isUser(300), false);
       assert.equal(test.ideas.listByOwner(300).length, 0);
     } finally {
       test.close();
     }
   });
 
-  it('отказывает постороннему в нажатии inline-кнопки', async () => {
-    const test = createTestBot({ allowedUserIds: [100] });
+  it('Старая настройка игнорируется', async () => {
+    const config = loadConfig({
+      BOT_TOKEN: 'token',
+      ADMIN_USER_ID: '100',
+      ALLOWED_USER_IDS: '300',
+    });
+    const test = createTestBot({ adminUserId: config.adminUserId });
     try {
-      const idea = test.ideas.create(100, { title: 'Идея владельца' });
-
-      await clickButton(test.bot, 300, `open:${idea.id}`);
-
-      const answer = lastCallbackAnswer(test.api);
-      assert.equal(answer.text, ACCESS_DENIED_TEXT);
-      assert.equal(test.api.callsOf('editMessageText').length, 0);
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
-    } finally {
-      test.close();
-    }
-  });
-});
-
-describe('доступ при пустом allowlist (назначение владельца)', () => {
-  it('назначает владельцем первого, кто отправил /start, и приветствует его', async () => {
-    const test = createTestBot();
-    try {
-      await sendMessage(test.bot, 100, '/start');
-
-      assert.equal(test.accessRepo.getOwner(), 100);
-      assert.equal(lastSentText(test.api), WELCOME_TEXT);
-    } finally {
-      test.close();
-    }
-  });
-
-  it('отказывает второму пользователю и не перезаписывает владельца', async () => {
-    const test = createTestBot();
-    try {
-      await sendMessage(test.bot, 100, '/start');
-      test.api.clear();
-
-      await sendMessage(test.bot, 200, '/start');
+      await sendMessage(test.bot, 300, '/start');
 
       assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
-      assert.equal(test.accessRepo.getOwner(), 100);
+    } finally {
+      test.close();
+    }
+  });
 
-      test.api.clear();
-      await sendMessage(test.bot, 100, '/list');
+  it('Пользователи и данные после обновления', async () => {
+    await withDbFile(async (dbPath) => {
+      const old = new DatabaseSync(dbPath);
+      applyMigrations(old, MIGRATIONS.slice(0, 1));
+      old.exec(`
+        INSERT INTO allowed_users (telegram_id, added_at) VALUES (7, '2026-01-01T00:00:00.000Z');
+        INSERT INTO ideas (owner_id, title, created_at, updated_at)
+        VALUES (7, 'Старая идея', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO reminders (idea_id, owner_id, remind_at, created_at)
+        VALUES (1, 7, '2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+      `);
+      old.close();
+
+      const test = createTestBot({ dbPath, adminUserId: 100 });
+      try {
+        await sendMessage(test.bot, 7, '/start');
+
+        assert.equal(lastSentText(test.api), WELCOME_TEXT);
+        assert.equal(test.ideas.listByOwner(7)[0]?.title, 'Старая идея');
+        assert.ok(test.reminders.getForIdea(1, 7));
+      } finally {
+        test.close();
+      }
+    });
+  });
+
+  it('Идеи другого пользователя не видны', async () => {
+    const test = createTestBot({ users: [2] });
+    try {
+      test.ideas.create(1, { title: 'Чужая идея' });
+
+      await sendMessage(test.bot, 2, '/list');
+
       assert.equal(lastSentText(test.api), EMPTY_LIST_TEXT);
     } finally {
       test.close();
-    }
-  });
-
-  it('назначает владельца один раз: повторный /start ничего не меняет', async () => {
-    const test = createTestBot();
-    try {
-      await sendMessage(test.bot, 100, '/start');
-      await sendMessage(test.bot, 100, '/start');
-      await sendMessage(test.bot, 200, '/start');
-
-      assert.equal(test.accessRepo.getOwner(), 100);
-      assert.deepEqual(test.accessRepo.getOwner(), 100);
-    } finally {
-      test.close();
-    }
-  });
-
-  it('понимает /start с упоминанием бота (@username) и полезной нагрузкой', async () => {
-    const test = createTestBot();
-    try {
-      await sendMessage(test.bot, 100, '/start@idea_test_bot payload');
-
-      assert.equal(test.accessRepo.getOwner(), 100);
-      assert.equal(lastSentText(test.api), WELCOME_TEXT);
-    } finally {
-      test.close();
-    }
-  });
-
-  it('владелец сохраняется после перезапуска бота', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'idea-bot-owner-'));
-    const dbPath = join(dir, 'ideas.db');
-    try {
-      const first = createTestBot({ dbPath });
-      await sendMessage(first.bot, 100, '/start');
-      first.close();
-
-      const second = createTestBot({ dbPath });
-      try {
-        await sendMessage(second.bot, 200, '/start');
-        assert.equal(lastSentText(second.api), ACCESS_DENIED_TEXT);
-        assert.equal(second.accessRepo.getOwner(), 100);
-
-        second.api.clear();
-        await sendMessage(second.bot, 100, '/start');
-        assert.equal(lastSentText(second.api), WELCOME_TEXT);
-      } finally {
-        second.close();
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

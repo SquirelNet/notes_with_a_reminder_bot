@@ -6,13 +6,13 @@ import type { IdeaRepository } from '../db/ideas.ts';
 import type { ReminderRepository } from '../db/reminders.ts';
 import { AccessService } from '../services/access.ts';
 import { AddFlow } from './add-flow.ts';
-import { parseCommandName, registerHandlers } from './handlers.ts';
+import { registerHandlers } from './handlers.ts';
 import { ReminderFlow } from './reminder-flow.ts';
 import { ACCESS_DENIED_TEXT } from './texts.ts';
 
 export interface BotDependencies {
   botToken: string;
-  allowedUserIds?: readonly number[];
+  adminUserId: number;
   ideas: IdeaRepository;
   accessRepo: AccessRepository;
   reminders: ReminderRepository;
@@ -21,17 +21,12 @@ export interface BotDependencies {
 }
 
 /**
- * Пропускает дальше только разрешённых пользователей.
- * При пустом allowlist первый `/start` назначает владельца.
+ * Пропускает дальше только пользователей бота.
  */
 export function createAccessMiddleware(access: AccessService) {
   return async (ctx: Context, next: NextFunction): Promise<void> => {
     const userId = ctx.from?.id;
     if (userId === undefined) return;
-
-    if (parseCommandName(ctx.message?.text) === 'start') {
-      access.claimOwnershipIfUnconfigured(userId);
-    }
 
     if (!access.isAllowed(userId)) {
       if (ctx.callbackQuery !== undefined) {
@@ -51,7 +46,8 @@ export function createBot(deps: BotDependencies): Bot {
   if (deps.botInfo !== undefined) config.botInfo = deps.botInfo;
 
   const bot = new Bot(deps.botToken, config);
-  const access = new AccessService(deps.allowedUserIds ?? [], deps.accessRepo);
+  deps.accessRepo.setMainAdmin(deps.adminUserId);
+  const access = new AccessService(deps.accessRepo);
   const addFlow = new AddFlow();
   const reminderFlow = new ReminderFlow();
   const now = deps.now ?? (() => new Date());

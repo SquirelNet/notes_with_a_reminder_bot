@@ -51,7 +51,7 @@ function makeClock(initialIso = START_ISO): Clock {
 
 function setup(initialIso = START_ISO) {
   const clock = makeClock(initialIso);
-  const test = createTestBot({ allowedUserIds: [1, 2], now: clock.now });
+  const test = createTestBot({ users: [1, 2], now: clock.now });
   return { test, clock };
 }
 
