@@ -92,6 +92,13 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    up(db) {
+      // Назначенные администраторы; главный отмечен отдельно в is_main_admin.
+      db.exec('ALTER TABLE allowed_users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;');
+    },
+  },
 ];
 
 function getUserVersion(db: DatabaseSync): number {

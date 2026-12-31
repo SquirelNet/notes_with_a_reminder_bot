@@ -42,8 +42,26 @@ export function requestsTitle(count: number): string {
 }
 
 export function usersTitle(count: number): string {
-  return `Пользователи (${count})\n\n👑 главный администратор, ✅ полный доступ, 👁 только просмотр, ⛔ заблокирован`;
+  return `Пользователи (${count})\n\n👑 главный администратор, 🛡 администратор, ✅ полный доступ, 👁 только просмотр, ⛔ заблокирован`;
 }
+
+export const MAIN_ADMIN_ONLY_TEXT = 'Это доступно только главному администратору.';
+
+export const ADMIN_GRANTED_TEXT =
+  'Вас назначили администратором бота. Управление доступом: /admin.';
+
+export const ADMIN_REVOKED_TEXT =
+  'Вы больше не администратор. Ботом можно пользоваться как раньше.';
+
+export function adminsTitle(count: number): string {
+  return `Администраторы (${count})`;
+}
+
+export const CANDIDATES_TITLE = 'Кого назначить администратором?';
+
+export const NO_CANDIDATES_TEXT = 'Назначить некого: нет обычных пользователей с полным доступом.';
+
+export const CANNOT_CHANGE_ROLE_TEXT = 'Права этого человека изменить нельзя.';
 
 export const USER_NOT_FOUND_TEXT = 'Пользователь не найден.';
 

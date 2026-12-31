@@ -7,12 +7,15 @@ import {
   ADMIN_MENU_CALLBACK,
   ADMIN_REQUESTS_CALLBACK,
   ADMIN_USERS_CALLBACK,
+  ROLE_CANDIDATES_CALLBACK,
+  ROLE_LIST_CALLBACK,
   accessActionRows,
   backRow,
   pageRows,
   requestButton,
   requestCard,
   requestDecisionKeyboard,
+  roleActionRows,
   userButton,
   userCard,
 } from './admin-views.ts';
@@ -38,7 +41,9 @@ const ACCESS_NOTICES: Readonly<Record<UserAccess, string>> = {
   blocked: texts.ACCESS_BLOCKED_TEXT,
 };
 
-const ADMIN_CALLBACK = /^(?:admin|req|user):/;
+const ADMIN_CALLBACK = /^(?:admin|req|user|role):/;
+/** Кнопки раздела «Администраторы», доступного только главному. */
+const MAIN_ADMIN_PREFIX = 'role:';
 
 /**
  * Команда `/admin` и кнопки управления доступом. Права проверяются при каждом нажатии:
@@ -60,12 +65,15 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     await ctx.reply(text, options);
   }
 
-  async function showMenu(ctx: Context): Promise<void> {
+  async function showMenu(ctx: Context, adminId: number): Promise<void> {
     const pending = accessRepo.listPendingRequests().length;
     const users = accessRepo.listUsers().length;
     await show(ctx, texts.ADMIN_MENU_TEXT, [
       [{ text: `🔑 Запросы (${pending})`, callback_data: `${ADMIN_REQUESTS_CALLBACK}:0` }],
       [{ text: `👥 Пользователи (${users})`, callback_data: `${ADMIN_USERS_CALLBACK}:0` }],
+      ...(access.isMainAdmin(adminId)
+        ? [[{ text: '🛡 Администраторы', callback_data: `${ROLE_LIST_CALLBACK}:0` }]]
+        : []),
     ]);
   }
 
@@ -136,7 +144,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     await ctx.answerCallbackQuery();
     const users = accessRepo.listUsers();
     await show(ctx, texts.usersTitle(users.length), [
-      ...pageRows(users, page, ADMIN_USERS_CALLBACK, userButton),
+      ...pageRows(users, page, ADMIN_USERS_CALLBACK, (user) => userButton(user)),
       backRow('Меню', ADMIN_MENU_CALLBACK),
     ]);
   };
@@ -182,6 +190,64 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     };
   }
 
+  const showAdmins: AdminAction = async (ctx, _adminId, page) => {
+    await ctx.answerCallbackQuery();
+    const admins = accessRepo.listUsers().filter((user) => user.isAdmin);
+    await show(ctx, texts.adminsTitle(admins.length), [
+      ...pageRows(admins, page, ROLE_LIST_CALLBACK, (user) => userButton(user, 'role:show')),
+      [{ text: '➕ Назначить', callback_data: `${ROLE_CANDIDATES_CALLBACK}:0` }],
+      backRow('Меню', ADMIN_MENU_CALLBACK),
+    ]);
+  };
+
+  const backToAdmins = backRow('К администраторам', `${ROLE_LIST_CALLBACK}:0`);
+
+  const showCandidates: AdminAction = async (ctx, _adminId, page) => {
+    await ctx.answerCallbackQuery();
+    const candidates = accessRepo
+      .listUsers()
+      .filter((user) => !user.isAdmin && user.access === 'full');
+    await show(ctx, candidates.length === 0 ? texts.NO_CANDIDATES_TEXT : texts.CANDIDATES_TITLE, [
+      ...pageRows(candidates, page, ROLE_CANDIDATES_CALLBACK, (user) =>
+        userButton(user, 'role:show'),
+      ),
+      backToAdmins,
+    ]);
+  };
+
+  async function showRoleCard(ctx: Context, userId: number, note?: string): Promise<void> {
+    const user = accessRepo.getUser(userId);
+    if (user === null) return;
+    const text = note === undefined ? userCard(user) : `${userCard(user)}\n\n${note}`;
+    await show(ctx, text, [...roleActionRows(user), backToAdmins]);
+  }
+
+  const showRole: AdminAction = async (ctx, _adminId, userId) => {
+    if (accessRepo.getUser(userId) === null) {
+      await ctx.answerCallbackQuery({ text: texts.USER_NOT_FOUND_TEXT });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    await showRoleCard(ctx, userId);
+  };
+
+  function setAdmin(isAdmin: boolean): AdminAction {
+    return async (ctx, _adminId, userId) => {
+      if (!accessRepo.setAdmin(userId, isAdmin)) {
+        await ctx.answerCallbackQuery({ text: texts.CANNOT_CHANGE_ROLE_TEXT, show_alert: true });
+        await showRoleCard(ctx, userId);
+        return;
+      }
+      const delivered = await notify(
+        ctx.api,
+        userId,
+        isAdmin ? texts.ADMIN_GRANTED_TEXT : texts.ADMIN_REVOKED_TEXT,
+      );
+      await ctx.answerCallbackQuery();
+      await showRoleCard(ctx, userId, delivered ? undefined : texts.NOT_DELIVERED_TEXT);
+    };
+  }
+
   const actions: Readonly<Record<string, AdminAction>> = {
     'admin:requests': showRequests,
     'admin:request': showRequest,
@@ -192,6 +258,11 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     'user:restore': setAccess('full'),
     'user:restrict': setAccess('restricted'),
     'user:block': setAccess('blocked'),
+    'role:list': showAdmins,
+    'role:candidates': showCandidates,
+    'role:show': showRole,
+    'role:grant': setAdmin(true),
+    'role:revoke': setAdmin(false),
   };
 
   bot.command('admin', async (ctx) => {
@@ -205,7 +276,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     } else if (ctx.chat.type !== 'private') {
       await ctx.reply(texts.ADMIN_PRIVATE_ONLY_TEXT);
     } else {
-      await showMenu(ctx);
+      await showMenu(ctx, userId);
     }
   });
 
@@ -217,9 +288,13 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     }
 
     const data = ctx.callbackQuery.data;
+    if (data.startsWith(MAIN_ADMIN_PREFIX) && !access.isMainAdmin(userId)) {
+      await ctx.answerCallbackQuery({ text: texts.MAIN_ADMIN_ONLY_TEXT, show_alert: true });
+      return;
+    }
     if (data === ADMIN_MENU_CALLBACK) {
       await ctx.answerCallbackQuery();
-      await showMenu(ctx);
+      await showMenu(ctx, userId);
       return;
     }
 

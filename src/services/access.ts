@@ -31,7 +31,11 @@ export class AccessService {
   }
 
   isAdmin(userId: number): boolean {
-    return this.accessRepo.listAdminIds().includes(userId);
+    return this.accessRepo.getUser(userId)?.isAdmin ?? false;
+  }
+
+  isMainAdmin(userId: number): boolean {
+    return this.accessRepo.getUser(userId)?.isMainAdmin ?? false;
   }
 
   /** Менять доступ можно только обычным пользователям, администраторов сначала снимают. */

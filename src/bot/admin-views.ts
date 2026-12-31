@@ -12,6 +12,8 @@ export const ADMIN_PAGE_SIZE = 10;
 export const ADMIN_MENU_CALLBACK = 'admin:menu';
 export const ADMIN_REQUESTS_CALLBACK = 'admin:requests';
 export const ADMIN_USERS_CALLBACK = 'admin:users';
+export const ROLE_LIST_CALLBACK = 'role:list';
+export const ROLE_CANDIDATES_CALLBACK = 'role:candidates';
 
 const ACCESS_LABELS: Readonly<Record<UserAccess, string>> = {
   full: '✅ Полный доступ',
@@ -74,18 +76,20 @@ export function requestButton(request: AccessRequest): InlineKeyboardButton {
 }
 
 function userStatus(user: BotUser): string {
-  return user.isMainAdmin ? '👑 Главный администратор' : ACCESS_LABELS[user.access];
+  if (user.isMainAdmin) return '👑 Главный администратор';
+  return user.isAdmin ? '🛡 Администратор' : ACCESS_LABELS[user.access];
 }
 
 export function userCard(user: BotUser): string {
   return ['👤 Пользователь', ...profileLines(user), `Статус: ${userStatus(user)}`].join('\n');
 }
 
-export function userButton(user: BotUser): InlineKeyboardButton {
+/** Кнопка человека в списке; openCallback открывает его карточку в нужном разделе. */
+export function userButton(user: BotUser, openCallback = 'admin:user'): InlineKeyboardButton {
   const icon = userStatus(user).split(' ')[0];
   return {
     text: truncateText(`${icon} ${profileLabel(user)}`, TITLE_BUTTON_MAX_LENGTH),
-    callback_data: `admin:user:${user.telegramId}`,
+    callback_data: `${openCallback}:${user.telegramId}`,
   };
 }
 
@@ -94,6 +98,18 @@ export function accessActionRows(user: BotUser): Rows {
   return ACCESS_ACTIONS.filter((action) => action.access !== user.access).map((action) => [
     { text: action.text, callback_data: `${action.callback}:${user.telegramId}` },
   ]);
+}
+
+/** Кнопка назначения или снятия; для главного администратора и людей без полного доступа её нет. */
+export function roleActionRows(user: BotUser): Rows {
+  if (user.isMainAdmin || user.access !== 'full') return [];
+  return [
+    [
+      user.isAdmin
+        ? { text: 'Снять администратора', callback_data: `role:revoke:${user.telegramId}` }
+        : { text: '🛡 Назначить администратором', callback_data: `role:grant:${user.telegramId}` },
+    ],
+  ];
 }
 
 /**

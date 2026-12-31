@@ -210,6 +210,22 @@ describe('openDatabase', () => {
     }
   });
 
+  it('обновляет базу версии 4: прежние пользователи не становятся администраторами', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      applyMigrations(db, MIGRATIONS.slice(0, 4));
+      db.exec(`INSERT INTO allowed_users (telegram_id, added_at, access)
+               VALUES (7, '2026-01-01T00:00:00.000Z', 'restricted')`);
+
+      applyMigrations(db);
+
+      const user = db.prepare('SELECT access, is_admin FROM allowed_users').get();
+      assert.deepEqual({ ...user }, { access: 'restricted', is_admin: 0 });
+    } finally {
+      db.close();
+    }
+  });
+
   it('не допускает двух запросов без решения от одного человека на уровне схемы', () => {
     const db = openDatabase(':memory:');
     try {

@@ -15,6 +15,8 @@ export interface BotUser extends Profile {
   /** Когда уровень доступа меняли последний раз; null, если не меняли. */
   accessChangedAt: string | null;
   isMainAdmin: boolean;
+  /** Главный или назначенный администратор. */
+  isAdmin: boolean;
 }
 
 interface BotUserRow {
@@ -24,9 +26,11 @@ interface BotUserRow {
   access: string;
   access_changed_at: string | null;
   is_main_admin: number;
+  is_admin: number;
 }
 
-const USER_COLUMNS = 'telegram_id, name, username, access, access_changed_at, is_main_admin';
+const USER_COLUMNS =
+  'telegram_id, name, username, access, access_changed_at, is_main_admin, is_admin';
 
 function mapUser(row: BotUserRow): BotUser {
   return {
@@ -36,6 +40,7 @@ function mapUser(row: BotUserRow): BotUser {
     access: row.access as UserAccess,
     accessChangedAt: row.access_changed_at,
     isMainAdmin: Number(row.is_main_admin) === 1,
+    isAdmin: Number(row.is_main_admin) === 1 || Number(row.is_admin) === 1,
   };
 }
 
@@ -94,10 +99,13 @@ export class AccessRepository {
     return row === undefined ? null : mapUser(row);
   }
 
-  /** Все записанные в базу люди, от старых к новым. */
+  /** Все записанные в базу люди: сначала главный администратор, затем от старых к новым. */
   listUsers(): BotUser[] {
     const rows = this.db
-      .prepare(`SELECT ${USER_COLUMNS} FROM allowed_users ORDER BY added_at ASC, telegram_id ASC`)
+      .prepare(
+        `SELECT ${USER_COLUMNS} FROM allowed_users
+         ORDER BY is_main_admin DESC, added_at ASC, telegram_id ASC`,
+      )
       .all() as unknown as BotUserRow[];
     return rows.map(mapUser);
   }
@@ -147,7 +155,7 @@ export class AccessRepository {
       this.db.prepare('UPDATE allowed_users SET is_main_admin = 0 WHERE is_main_admin = 1').run();
       this.addUser(telegramId);
       this.db
-        .prepare('UPDATE allowed_users SET is_main_admin = 1 WHERE telegram_id = ?')
+        .prepare('UPDATE allowed_users SET is_main_admin = 1, is_admin = 0 WHERE telegram_id = ?')
         .run(telegramId);
       this.writeAccess(telegramId, 'full');
       this.closePendingRequest(telegramId, telegramId);
@@ -156,8 +164,24 @@ export class AccessRepository {
 
   /** Все, кто решает по запросам доступа. */
   listAdminIds(): number[] {
-    const mainAdmin = this.getMainAdmin();
-    return mainAdmin === null ? [] : [mainAdmin];
+    return this.listUsers()
+      .filter((user) => user.isAdmin)
+      .map((user) => user.telegramId);
+  }
+
+  /**
+   * Назначает или снимает администратора. Условия проверяются здесь же: только человек
+   * с полным доступом и не главный. Возвращает false, если менять нечего или нельзя.
+   */
+  setAdmin(telegramId: number, isAdmin: boolean): boolean {
+    const flag = isAdmin ? 1 : 0;
+    const result = this.db
+      .prepare(
+        `UPDATE allowed_users SET is_admin = ?
+         WHERE telegram_id = ? AND is_main_admin = 0 AND access = 'full' AND is_admin <> ?`,
+      )
+      .run(flag, telegramId, flag);
+    return Number(result.changes) > 0;
   }
 
   createRequest(profile: Profile): AccessRequest {
