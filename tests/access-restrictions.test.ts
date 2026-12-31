@@ -309,6 +309,36 @@ describe('запрос после ограничения или блокиров
       assert.equal(test.accessRepo.getUser(USER)?.access, 'full');
     }));
 
+  it('Ограничение и блокировка закрывают запрос', () =>
+    scene(async ({ test, advanceMinutes }) => {
+      await restrict(test);
+      advanceMinutes(5);
+      await sendMessage(test.bot, USER, '/start');
+      const [request] = test.accessRepo.listPendingRequests();
+
+      await block(test);
+      assert.deepEqual(test.accessRepo.listPendingRequests(), []);
+
+      // Старая кнопка не отменяет блокировку, а пауза идёт от неё.
+      await clickButton(test.bot, ADMIN, `req:approve:${request.id}`);
+      assert.equal(lastCallbackAnswer(test.api).text, REQUEST_ALREADY_DECIDED_TEXT);
+      assert.equal(test.accessRepo.getUser(USER)?.access, 'blocked');
+      await sendMessage(test.bot, USER, '/start');
+      assert.match(lastTextTo(test.api, USER), /через 5 мин/);
+    }));
+
+  it('одобрение не возвращает старое имя', () =>
+    scene(async ({ test, advanceMinutes }) => {
+      await restrict(test);
+      advanceMinutes(5);
+      await sendMessage(test.bot, USER, '/start', { from: { first_name: 'Старое' } });
+      await sendMessage(test.bot, USER, '/list', { from: { first_name: 'Новое' } });
+      const [request] = test.accessRepo.listPendingRequests();
+      await clickButton(test.bot, ADMIN, `req:approve:${request.id}`);
+
+      assert.equal(test.accessRepo.getUser(USER)?.name, 'Новое');
+    }));
+
   it('назначение главным администратором возвращает полный доступ', () =>
     scene(async ({ test }) => {
       await block(test);

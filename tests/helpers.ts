@@ -140,6 +140,8 @@ export interface ApiStub {
   setSendBehavior(behavior: SendMessageBehavior): void;
   /** Отправка в этот чат завершается ошибкой, как если бы человек заблокировал бота. */
   failSendTo(chatId: number): void;
+  /** Telegram отклоняет ответы на нажатия, как на слишком давние. */
+  failCallbackAnswers(): void;
   clear(): void;
   callsOf(method: string): ApiCall[];
   lastCall(method: string): ApiCall | undefined;
@@ -156,6 +158,7 @@ export function installApiStub(bot: Bot): ApiStub {
   let editBehavior: EditMessageBehavior = 'ok';
   let sendBehavior: SendMessageBehavior = 'ok';
   const unreachable = new Set<unknown>();
+  let callbackAnswersFail = false;
 
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
@@ -168,6 +171,13 @@ export function installApiStub(bot: Bot): ApiStub {
         ok: false,
         error_code: 400,
         description: 'Bad Request: message to edit not found',
+      } as never;
+    }
+    if (method === 'answerCallbackQuery' && callbackAnswersFail) {
+      return {
+        ok: false,
+        error_code: 400,
+        description: 'Bad Request: query is too old and response timeout expired',
       } as never;
     }
     const chatId = (payload as { chat_id?: unknown }).chat_id;
@@ -192,6 +202,9 @@ export function installApiStub(bot: Bot): ApiStub {
     },
     failSendTo(chatId) {
       unreachable.add(chatId);
+    },
+    failCallbackAnswers() {
+      callbackAnswersFail = true;
     },
     clear() {
       calls.length = 0;

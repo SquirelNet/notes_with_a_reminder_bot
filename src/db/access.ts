@@ -121,13 +121,16 @@ export class AccessRepository {
   }
 
   /**
-   * Меняет уровень доступа записанного человека. Возврат полного доступа закрывает
-   * его ожидающий запрос. Возвращает false, если менять нечего.
+   * Меняет уровень доступа записанного человека и закрывает его ожидающий запрос:
+   * администратор уже принял решение, и старая кнопка «Одобрить» не должна его отменить.
+   * Возвращает false, если менять нечего.
    */
   setAccess(telegramId: number, access: UserAccess, adminId: number): boolean {
     return this.transaction(() => {
       const changed = this.writeAccess(telegramId, access);
-      if (changed && access === 'full') this.closePendingRequest(telegramId, adminId);
+      if (changed) {
+        this.closePendingRequest(telegramId, access === 'full' ? 'approved' : 'rejected', adminId);
+      }
       return changed;
     });
   }
@@ -158,7 +161,7 @@ export class AccessRepository {
         .prepare('UPDATE allowed_users SET is_main_admin = 1, is_admin = 0 WHERE telegram_id = ?')
         .run(telegramId);
       this.writeAccess(telegramId, 'full');
-      this.closePendingRequest(telegramId, telegramId);
+      this.closePendingRequest(telegramId, 'approved', telegramId);
     });
   }
 
@@ -253,8 +256,11 @@ export class AccessRepository {
 
       const request = this.getRequest(id);
       if (request !== null && decision === 'approved') {
-        this.addUser(request.telegramId);
-        this.updateProfile(request);
+        // У записанного раньше человека имя в базе свежее, чем в запросе.
+        if (this.getUser(request.telegramId) === null) {
+          this.addUser(request.telegramId);
+          this.updateProfile(request);
+        }
         this.writeAccess(request.telegramId, 'full');
       }
       return request;
@@ -271,13 +277,17 @@ export class AccessRepository {
     return Number(result.changes) > 0;
   }
 
-  private closePendingRequest(telegramId: number, adminId: number): void {
+  private closePendingRequest(
+    telegramId: number,
+    decision: Exclude<RequestStatus, 'pending'>,
+    adminId: number,
+  ): void {
     this.db
       .prepare(
-        `UPDATE access_requests SET status = 'approved', decided_at = ?, decided_by = ?
+        `UPDATE access_requests SET status = ?, decided_at = ?, decided_by = ?
          WHERE telegram_id = ? AND status = 'pending'`,
       )
-      .run(this.now().toISOString(), adminId, telegramId);
+      .run(decision, this.now().toISOString(), adminId, telegramId);
   }
 
   private transaction<T>(run: () => T): T {

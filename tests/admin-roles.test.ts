@@ -14,6 +14,7 @@ import {
   EMPTY_LIST_TEXT,
   MAIN_ADMIN_ONLY_TEXT,
   REQUEST_ALREADY_DECIDED_TEXT,
+  roleUnchangedText,
 } from '../src/bot/texts.ts';
 import {
   buttonsOf,
@@ -136,9 +137,14 @@ describe('назначение администратора', () => {
       await grant(test, HELPER);
       test.api.clear();
 
-      for (const userId of [USER, HELPER, MAIN, 777]) {
+      for (const [userId, refusal] of [
+        [USER, CANNOT_CHANGE_ROLE_TEXT],
+        [HELPER, roleUnchangedText(true)],
+        [MAIN, CANNOT_CHANGE_ROLE_TEXT],
+        [777, CANNOT_CHANGE_ROLE_TEXT],
+      ] as const) {
         await grant(test, userId);
-        assert.equal(lastCallbackAnswer(test.api).text, CANNOT_CHANGE_ROLE_TEXT, String(userId));
+        assert.equal(lastCallbackAnswer(test.api).text, refusal, String(userId));
       }
       assert.deepEqual(test.accessRepo.listAdminIds(), [MAIN, HELPER]);
       assert.deepEqual(textsTo(test.api, HELPER), []);

@@ -12,6 +12,7 @@ import {
   ADMIN_PRIVATE_ONLY_TEXT,
   REQUEST_ALREADY_DECIDED_TEXT,
   REQUEST_PENDING_TEXT,
+  REQUEST_PRIVATE_ONLY_TEXT,
   REQUEST_SENT_TEXT,
   WELCOME_TEXT,
 } from '../src/bot/texts.ts';
@@ -103,7 +104,7 @@ describe('запрос доступа', () => {
     withBot(async (test) => {
       await sendMessage(test.bot, STRANGER, '/start', { chatId: -500, chatType: 'group' });
 
-      assert.equal(lastTextTo(test.api, -500), ACCESS_DENIED_TEXT);
+      assert.equal(lastTextTo(test.api, -500), REQUEST_PRIVATE_ONLY_TEXT);
       assert.deepEqual(test.accessRepo.listPendingRequests(), []);
     }));
 
@@ -220,6 +221,20 @@ describe('решение по запросу', () => {
 
       assert.equal(test.accessRepo.isUser(STRANGER), true);
       assert.match(lastEditedText(test.api), /не доставлено/);
+    }));
+});
+
+describe('давнее нажатие', () => {
+  it('Результат виден, даже если ответ на нажатие отклонён', () =>
+    withBot(async (test) => {
+      await sendMessage(test.bot, STRANGER, '/start');
+      test.api.failCallbackAnswers();
+
+      await silenceErrors(() => clickButton(test.bot, ADMIN, `req:approve:${pendingId(test)}`));
+
+      assert.equal(test.accessRepo.isUser(STRANGER), true);
+      assert.equal(lastTextTo(test.api, STRANGER), ACCESS_GRANTED_TEXT);
+      assert.match(lastEditedText(test.api), /Одобрен/);
     }));
 });
 

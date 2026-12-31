@@ -80,8 +80,9 @@ export function createAccessGate(access: AccessService, accessRepo: AccessReposi
     // Служебные обновления (блокировка бота, правка сообщения) ответа не требуют.
     if (ctx.message === undefined) return;
 
-    if (ctx.chat?.type === 'private' && parseCommandName(ctx.message.text) === 'start') {
-      await requestAccess(ctx, user);
+    if (parseCommandName(ctx.message.text) === 'start') {
+      if (ctx.chat?.type === 'private') await requestAccess(ctx, user);
+      else await ctx.reply(texts.REQUEST_PRIVATE_ONLY_TEXT);
       return;
     }
     await ctx.reply(DENIAL_TEXTS[level]);

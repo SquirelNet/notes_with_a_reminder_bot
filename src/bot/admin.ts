@@ -46,6 +46,21 @@ const ADMIN_CALLBACK = /^(?:admin|req|user|role):/;
 const MAIN_ADMIN_PREFIX = 'role:';
 
 /**
+ * Отвечает на нажатие кнопки. Telegram не принимает ответ на давнее нажатие; само действие
+ * из-за этого прерывать нельзя, иначе администратор не увидит его результат.
+ */
+async function answer(
+  ctx: Context,
+  options?: { text: string; show_alert?: boolean },
+): Promise<void> {
+  try {
+    await ctx.answerCallbackQuery(options);
+  } catch (error) {
+    console.error('Не удалось ответить на нажатие кнопки:', error);
+  }
+}
+
+/**
  * Команда `/admin` и кнопки управления доступом. Права проверяются при каждом нажатии:
  * кнопки остаются в старых сообщениях и после того, как человек перестал быть администратором.
  */
@@ -78,7 +93,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
   }
 
   const showRequests: AdminAction = async (ctx, _adminId, page) => {
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     const pending = accessRepo.listPendingRequests();
     await show(
       ctx,
@@ -97,7 +112,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
   }
 
   async function answerAlreadyDecided(ctx: Context, requestId: number): Promise<void> {
-    await ctx.answerCallbackQuery({ text: texts.REQUEST_ALREADY_DECIDED_TEXT });
+    await answer(ctx, { text: texts.REQUEST_ALREADY_DECIDED_TEXT });
     const request = accessRepo.getRequest(requestId);
     if (request === null) return;
     await show(ctx, `${cardOf(request)}\n\n${texts.requestOutcome(request.status)}`, [
@@ -111,7 +126,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
       await answerAlreadyDecided(ctx, requestId);
       return;
     }
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     await show(ctx, cardOf(request), [...requestDecisionKeyboard(requestId), backToRequests]);
   };
 
@@ -129,7 +144,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
         decision === 'approved' ? texts.ACCESS_GRANTED_TEXT : texts.ACCESS_REJECTED_TEXT,
       );
       const outcome = texts.requestOutcome(decision);
-      await ctx.answerCallbackQuery({ text: outcome });
+      await answer(ctx, { text: outcome });
       await show(
         ctx,
         [cardOf(request), '', outcome, ...(delivered ? [] : [texts.NOT_DELIVERED_TEXT])].join(
@@ -141,7 +156,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
   }
 
   const showUsers: AdminAction = async (ctx, _adminId, page) => {
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     const users = accessRepo.listUsers();
     await show(ctx, texts.usersTitle(users.length), [
       ...pageRows(users, page, ADMIN_USERS_CALLBACK, (user) => userButton(user)),
@@ -162,21 +177,21 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
 
   const showUser: AdminAction = async (ctx, _adminId, userId) => {
     if (accessRepo.getUser(userId) === null) {
-      await ctx.answerCallbackQuery({ text: texts.USER_NOT_FOUND_TEXT });
+      await answer(ctx, { text: texts.USER_NOT_FOUND_TEXT });
       return;
     }
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     await showUserCard(ctx, userId);
   };
 
   function setAccess(level: UserAccess): AdminAction {
     return async (ctx, adminId, userId) => {
       if (!access.canModerate(userId)) {
-        await ctx.answerCallbackQuery({ text: texts.CANNOT_MODERATE_TEXT, show_alert: true });
+        await answer(ctx, { text: texts.CANNOT_MODERATE_TEXT, show_alert: true });
         return;
       }
       if (!accessRepo.setAccess(userId, level, adminId)) {
-        await ctx.answerCallbackQuery({ text: texts.STATUS_UNCHANGED_TEXT });
+        await answer(ctx, { text: texts.STATUS_UNCHANGED_TEXT });
         await showUserCard(ctx, userId);
         return;
       }
@@ -185,13 +200,13 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
       addFlow.clear(userId);
       reminderFlow.clear(userId);
       const delivered = await notify(ctx.api, userId, ACCESS_NOTICES[level]);
-      await ctx.answerCallbackQuery();
+      await answer(ctx);
       await showUserCard(ctx, userId, delivered ? undefined : texts.NOT_DELIVERED_TEXT);
     };
   }
 
   const showAdmins: AdminAction = async (ctx, _adminId, page) => {
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     const admins = accessRepo.listUsers().filter((user) => user.isAdmin);
     await show(ctx, texts.adminsTitle(admins.length), [
       ...pageRows(admins, page, ROLE_LIST_CALLBACK, (user) => userButton(user, 'role:show')),
@@ -203,7 +218,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
   const backToAdmins = backRow('К администраторам', `${ROLE_LIST_CALLBACK}:0`);
 
   const showCandidates: AdminAction = async (ctx, _adminId, page) => {
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     const candidates = accessRepo
       .listUsers()
       .filter((user) => !user.isAdmin && user.access === 'full');
@@ -224,17 +239,22 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
 
   const showRole: AdminAction = async (ctx, _adminId, userId) => {
     if (accessRepo.getUser(userId) === null) {
-      await ctx.answerCallbackQuery({ text: texts.USER_NOT_FOUND_TEXT });
+      await answer(ctx, { text: texts.USER_NOT_FOUND_TEXT });
       return;
     }
-    await ctx.answerCallbackQuery();
+    await answer(ctx);
     await showRoleCard(ctx, userId);
   };
 
   function setAdmin(isAdmin: boolean): AdminAction {
     return async (ctx, _adminId, userId) => {
       if (!accessRepo.setAdmin(userId, isAdmin)) {
-        await ctx.answerCallbackQuery({ text: texts.CANNOT_CHANGE_ROLE_TEXT, show_alert: true });
+        const user = accessRepo.getUser(userId);
+        const unchanged = user !== null && !user.isMainAdmin && user.isAdmin === isAdmin;
+        await answer(ctx, {
+          text: unchanged ? texts.roleUnchangedText(isAdmin) : texts.CANNOT_CHANGE_ROLE_TEXT,
+          show_alert: true,
+        });
         await showRoleCard(ctx, userId);
         return;
       }
@@ -243,7 +263,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
         userId,
         isAdmin ? texts.ADMIN_GRANTED_TEXT : texts.ADMIN_REVOKED_TEXT,
       );
-      await ctx.answerCallbackQuery();
+      await answer(ctx);
       await showRoleCard(ctx, userId, delivered ? undefined : texts.NOT_DELIVERED_TEXT);
     };
   }
@@ -283,17 +303,17 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
   bot.callbackQuery(ADMIN_CALLBACK, async (ctx) => {
     const userId = ctx.from.id;
     if (!access.isAdmin(userId)) {
-      await ctx.answerCallbackQuery({ text: texts.ADMIN_ONLY_TEXT, show_alert: true });
+      await answer(ctx, { text: texts.ADMIN_ONLY_TEXT, show_alert: true });
       return;
     }
 
     const data = ctx.callbackQuery.data;
     if (data.startsWith(MAIN_ADMIN_PREFIX) && !access.isMainAdmin(userId)) {
-      await ctx.answerCallbackQuery({ text: texts.MAIN_ADMIN_ONLY_TEXT, show_alert: true });
+      await answer(ctx, { text: texts.MAIN_ADMIN_ONLY_TEXT, show_alert: true });
       return;
     }
     if (data === ADMIN_MENU_CALLBACK) {
-      await ctx.answerCallbackQuery();
+      await answer(ctx);
       await showMenu(ctx, userId);
       return;
     }
@@ -301,7 +321,7 @@ export function registerAdminHandlers(bot: Bot, deps: AdminDeps): void {
     const match = /^([a-z]+:[a-z]+):(\d{1,16})$/.exec(data);
     const action = match === null ? undefined : actions[match[1]];
     if (match === null || action === undefined) {
-      await ctx.answerCallbackQuery({ text: texts.UNKNOWN_ACTION_TEXT });
+      await answer(ctx, { text: texts.UNKNOWN_ACTION_TEXT });
       return;
     }
     await action(ctx, userId, Number(match[2]));

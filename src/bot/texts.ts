@@ -19,6 +19,9 @@ export const ACCESS_BLOCKED_TEXT = 'Ваш доступ заблокирован
 
 export const REQUEST_SENT_TEXT = 'Запрос отправлен, дождитесь решения.';
 
+export const REQUEST_PRIVATE_ONLY_TEXT =
+  'Запросить доступ можно только в личном чате: откройте чат с ботом и отправьте /start.';
+
 export const REQUEST_PENDING_TEXT = 'Ваш запрос уже на рассмотрении, дождитесь решения.';
 
 export function requestCooldownText(minutesLeft: number): string {
@@ -60,6 +63,10 @@ export function adminsTitle(count: number): string {
 export const CANDIDATES_TITLE = 'Кого назначить администратором?';
 
 export const NO_CANDIDATES_TEXT = 'Назначить некого: нет обычных пользователей с полным доступом.';
+
+export function roleUnchangedText(isAdmin: boolean): string {
+  return isAdmin ? 'Этот человек уже администратор.' : 'Этот человек не администратор.';
+}
 
 export const CANNOT_CHANGE_ROLE_TEXT = 'Права этого человека изменить нельзя.';
 
