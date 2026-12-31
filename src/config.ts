@@ -2,9 +2,12 @@ export interface AppConfig {
   botToken: string;
   adminUserId: number;
   dbPath: string;
+  /** Пауза перед повторным запросом доступа, в минутах. */
+  accessRequestCooldownMinutes: number;
 }
 
 export const DEFAULT_DB_PATH = 'data/ideas.db';
+export const DEFAULT_ACCESS_REQUEST_COOLDOWN_MINUTES = 5;
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -28,7 +31,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   const dbPath = (env.DB_PATH ?? '').trim() || DEFAULT_DB_PATH;
 
-  return { botToken, adminUserId, dbPath };
+  const accessRequestCooldownMinutes = parseCooldown(env.ACCESS_REQUEST_COOLDOWN_MINUTES);
+
+  return { botToken, adminUserId, dbPath, accessRequestCooldownMinutes };
+}
+
+function parseCooldown(raw: string | undefined): number {
+  const value = (raw ?? '').trim();
+  if (value === '') return DEFAULT_ACCESS_REQUEST_COOLDOWN_MINUTES;
+
+  const minutes = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(minutes)) {
+    throw new ConfigError(
+      'ACCESS_REQUEST_COOLDOWN_MINUTES: нужно целое число минут от 0. Исправьте строку в файле .env или удалите её, тогда пауза будет 5 минут.',
+    );
+  }
+  return minutes;
 }
 
 const ADMIN_USER_ID_HINT =

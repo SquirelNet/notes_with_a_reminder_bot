@@ -28,6 +28,7 @@ async function main(): Promise<void> {
   const bot = createBot({
     botToken: config.botToken,
     adminUserId: config.adminUserId,
+    accessRequestCooldownMinutes: config.accessRequestCooldownMinutes,
     ideas: new IdeaRepository(db),
     accessRepo: new AccessRepository(db),
     reminders,

@@ -54,7 +54,11 @@ function parseIdeaId(raw: string): number | null {
 }
 
 export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
-  const { ideas, addFlow, reminders, reminderFlow, now } = deps;
+  const { ideas, access, addFlow, reminders, reminderFlow, now } = deps;
+
+  function withAdminHelp(userId: number, text: string): string {
+    return access.isAdmin(userId) ? `${text}\n${texts.ADMIN_COMMAND_HELP}` : text;
+  }
 
   /**
    * Показывает карточку идеи: редактирует сообщение с кнопкой (список или карточку),
@@ -92,14 +96,14 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
     const userId = senderId(ctx);
     addFlow.clear(userId);
     reminderFlow.clear(userId);
-    await ctx.reply(texts.WELCOME_TEXT);
+    await ctx.reply(withAdminHelp(userId, texts.WELCOME_TEXT));
   });
 
   bot.command('help', async (ctx) => {
     const userId = senderId(ctx);
     addFlow.clear(userId);
     reminderFlow.clear(userId);
-    await ctx.reply(texts.HELP_TEXT);
+    await ctx.reply(withAdminHelp(userId, texts.HELP_TEXT));
   });
 
   bot.command('list', async (ctx) => {

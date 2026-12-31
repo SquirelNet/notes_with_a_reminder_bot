@@ -59,6 +59,29 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    up(db) {
+      // Частичный уникальный индекс: у человека не больше одного запроса без решения.
+      db.exec(`
+        ALTER TABLE allowed_users ADD COLUMN name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE allowed_users ADD COLUMN username TEXT;
+        CREATE TABLE access_requests (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          telegram_id INTEGER NOT NULL,
+          name        TEXT    NOT NULL,
+          username    TEXT,
+          status      TEXT    NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending','approved','rejected')),
+          created_at  TEXT    NOT NULL,
+          decided_at  TEXT,
+          decided_by  INTEGER
+        );
+        CREATE UNIQUE INDEX idx_access_requests_pending
+          ON access_requests(telegram_id) WHERE status = 'pending';
+      `);
+    },
+  },
 ];
 
 function getUserVersion(db: DatabaseSync): number {

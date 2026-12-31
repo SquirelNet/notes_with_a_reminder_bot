@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
-import { ACCESS_DENIED_TEXT, EMPTY_LIST_TEXT, WELCOME_TEXT } from '../src/bot/texts.ts';
+import {
+  ACCESS_DENIED_TEXT,
+  ADMIN_COMMAND_HELP,
+  EMPTY_LIST_TEXT,
+  WELCOME_TEXT,
+} from '../src/bot/texts.ts';
 import { loadConfig } from '../src/config.ts';
 import { MIGRATIONS, applyMigrations } from '../src/db/connection.ts';
 import {
@@ -31,7 +36,8 @@ describe('доступ по списку пользователей в базе'
     try {
       await sendMessage(test.bot, 100, '/start@idea_test_bot payload');
 
-      assert.equal(lastSentText(test.api), WELCOME_TEXT);
+      // Администратору приветствие дополнительно подсказывает /admin.
+      assert.equal(lastSentText(test.api), `${WELCOME_TEXT}\n${ADMIN_COMMAND_HELP}`);
       assert.equal(test.accessRepo.getMainAdmin(), 100);
     } finally {
       test.close();
@@ -47,7 +53,7 @@ describe('доступ по списку пользователей в базе'
         assert.equal(test.accessRepo.getMainAdmin(), 200);
 
         await sendMessage(test.bot, 200, '/start');
-        assert.equal(lastSentText(test.api), WELCOME_TEXT);
+        assert.equal(lastSentText(test.api), `${WELCOME_TEXT}\n${ADMIN_COMMAND_HELP}`);
 
         await sendMessage(test.bot, 100, '/list');
         assert.equal(lastSentText(test.api), EMPTY_LIST_TEXT);
@@ -62,7 +68,7 @@ describe('доступ по списку пользователей в базе'
     try {
       const idea = test.ideas.create(100, { title: 'Идея администратора' });
 
-      for (const text of ['/start', '/list', '/add', 'хочу записать идею']) {
+      for (const text of ['/list', '/add', '/startle', 'хочу записать идею']) {
         test.api.clear();
         await sendMessage(test.bot, 300, text);
         assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
@@ -89,7 +95,7 @@ describe('доступ по списку пользователей в базе'
     });
     const test = createTestBot({ adminUserId: config.adminUserId });
     try {
-      await sendMessage(test.bot, 300, '/start');
+      await sendMessage(test.bot, 300, '/list');
 
       assert.equal(lastSentText(test.api), ACCESS_DENIED_TEXT);
     } finally {

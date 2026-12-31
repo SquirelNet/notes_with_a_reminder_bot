@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import {
   ACCESS_DENIED_TEXT,
+  ADMIN_COMMAND_HELP,
   ADD_TITLE_PROMPT,
   WELCOME_TEXT,
   addDescriptionPrompt,
@@ -35,11 +36,11 @@ describe('интеграционный сценарий альфы', () => {
     const dbPath = join(dir, 'ideas.db');
 
     try {
-      const first = createTestBot({ dbPath });
+      const first = createTestBot({ dbPath, adminUserId: 1 });
 
       // Первый запуск: главный администратор берётся из настройки
       await sendMessage(first.bot, 1, '/start');
-      assert.equal(lastSentText(first.api), WELCOME_TEXT);
+      assert.equal(lastSentText(first.api), `${WELCOME_TEXT}\n${ADMIN_COMMAND_HELP}`);
       assert.equal(first.accessRepo.getMainAdmin(), 1);
 
       // Идея с описанием
@@ -105,15 +106,15 @@ describe('интеграционный сценарий альфы', () => {
       first.close();
 
       // «Перезапуск»: новый экземпляр бота на том же файле БД
-      const second = createTestBot({ dbPath });
+      const second = createTestBot({ dbPath, adminUserId: 1 });
       try {
-        await sendMessage(second.bot, 2, '/start');
+        await sendMessage(second.bot, 2, '/list');
         assert.equal(lastSentText(second.api), ACCESS_DENIED_TEXT);
         assert.equal(second.accessRepo.getMainAdmin(), 1);
 
         second.api.clear();
         await sendMessage(second.bot, 1, '/start');
-        assert.equal(lastSentText(second.api), WELCOME_TEXT);
+        assert.equal(lastSentText(second.api), `${WELCOME_TEXT}\n${ADMIN_COMMAND_HELP}`);
 
         second.api.clear();
         await sendMessage(second.bot, 1, '/list');

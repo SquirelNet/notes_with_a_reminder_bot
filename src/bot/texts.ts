@@ -5,7 +5,45 @@ export const WELCOME_TEXT = `Привет! Я бот для идей, котор
 
 export const HELP_TEXT = `Я помогаю записывать идеи, чтобы не забыть их реализовать.\n\n${COMMANDS_HELP}`;
 
-export const ACCESS_DENIED_TEXT = 'Извините, доступ к боту ограничен.';
+/** Строка справки, которую видят только администраторы. */
+export const ADMIN_COMMAND_HELP = '/admin — управление доступом';
+
+export const ACCESS_DENIED_TEXT =
+  'У вас нет доступа к боту. Чтобы запросить его, отправьте /start.';
+
+export const REQUEST_SENT_TEXT = 'Запрос отправлен, дождитесь решения.';
+
+export const REQUEST_PENDING_TEXT = 'Ваш запрос уже на рассмотрении, дождитесь решения.';
+
+export function requestCooldownText(minutesLeft: number): string {
+  return `Новый запрос можно отправить через ${minutesLeft} мин. командой /start.`;
+}
+
+export const ACCESS_GRANTED_TEXT = `Доступ открыт, можно пользоваться ботом.\n\n${COMMANDS_HELP}`;
+
+export const ACCESS_REJECTED_TEXT = 'Администратор отклонил ваш запрос доступа.';
+
+export const ADMIN_ONLY_TEXT = 'Это доступно только администраторам.';
+
+export const ADMIN_PRIVATE_ONLY_TEXT = 'Откройте /admin в личном чате с ботом.';
+
+export const ADMIN_MENU_TEXT = 'Управление доступом';
+
+export const NO_REQUESTS_TEXT = 'Запросов без решения нет.';
+
+export function requestsTitle(count: number): string {
+  return `Запросы без решения (${count})`;
+}
+
+export const REQUEST_ALREADY_DECIDED_TEXT = 'Запрос уже решён';
+
+export function requestOutcome(status: 'pending' | 'approved' | 'rejected'): string {
+  if (status === 'approved') return '✅ Одобрен';
+  if (status === 'rejected') return '❌ Отклонён';
+  return '⏳ Ждёт решения';
+}
+
+export const NOT_DELIVERED_TEXT = '⚠️ Сообщение человеку не доставлено.';
 
 export const EMPTY_LIST_TEXT = 'Идей пока нет. Добавьте первую командой /add.';
 

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { ConfigError, DEFAULT_DB_PATH, loadConfig } from '../src/config.ts';
+import {
+  ConfigError,
+  DEFAULT_ACCESS_REQUEST_COOLDOWN_MINUTES,
+  DEFAULT_DB_PATH,
+  loadConfig,
+} from '../src/config.ts';
 
 const REQUIRED = { BOT_TOKEN: 'token', ADMIN_USER_ID: '111' };
 
@@ -31,7 +36,25 @@ describe('loadConfig', () => {
       botToken: '123456:TEST-token',
       adminUserId: 111,
       dbPath: 'tmp/test.db',
+      accessRequestCooldownMinutes: DEFAULT_ACCESS_REQUEST_COOLDOWN_MINUTES,
     });
+  });
+
+  it('Настройка паузы', () => {
+    const cooldown = (value: string) =>
+      loadConfig({ ...REQUIRED, ACCESS_REQUEST_COOLDOWN_MINUTES: value })
+        .accessRequestCooldownMinutes;
+
+    assert.equal(loadConfig(REQUIRED).accessRequestCooldownMinutes, 5);
+    assert.equal(cooldown('  '), 5);
+    assert.equal(cooldown(' 30 '), 30);
+    assert.equal(cooldown('0'), 0);
+    for (const value of ['abc', '-1', '1.5', '99999999999999999999']) {
+      assertConfigError({ ...REQUIRED, ACCESS_REQUEST_COOLDOWN_MINUTES: value }, [
+        /ACCESS_REQUEST_COOLDOWN_MINUTES/,
+        /\.env/,
+      ]);
+    }
   });
 
   it('подставляет путь к БД по умолчанию, если DB_PATH не задан или пуст', () => {

@@ -13,6 +13,9 @@ import {
   type Migration,
 } from '../src/db/connection.ts';
 
+/** Последняя версия схемы, которую понимает код. */
+const LATEST = MIGRATIONS.length;
+
 function objectNames(db: ReturnType<typeof openDatabase>, type: 'table' | 'index'): string[] {
   const rows = db
     .prepare('SELECT name FROM sqlite_master WHERE type = ? ORDER BY name')
@@ -49,7 +52,7 @@ describe('openDatabase', () => {
         db.prepare('PRAGMA table_info(reminders)').all() as Array<{ name: string; notnull: number }>
       ).map((column) => column.name);
       assert.deepEqual(reminderColumns, ['id', 'idea_id', 'owner_id', 'remind_at', 'created_at']);
-      assert.equal(schemaVersion(db), 2);
+      assert.equal(schemaVersion(db), LATEST);
     } finally {
       db.close();
     }
@@ -99,7 +102,7 @@ describe('openDatabase', () => {
         ).run();
         const count = db.prepare('SELECT COUNT(*) AS count FROM reminders').get() as { count: number };
         assert.equal(Number(count.count), 1);
-        assert.equal(schemaVersion(db), 2);
+        assert.equal(schemaVersion(db), LATEST);
       } finally {
         db.close();
       }
@@ -130,13 +133,13 @@ describe('openDatabase', () => {
 
       const db = openDatabase(dbPath);
       try {
-        assert.equal(schemaVersion(db), 2);
+        assert.equal(schemaVersion(db), LATEST);
         const idea = db.prepare('SELECT title FROM ideas WHERE id = 1').get() as { title: string };
         assert.equal(idea.title, 'Идея до миграции');
         const reminder = db.prepare('SELECT COUNT(*) AS count FROM reminders').get() as { count: number };
         assert.equal(Number(reminder.count), 1);
-        assert.equal(applyMigrations(db), 2);
-        assert.equal(schemaVersion(db), 2);
+        assert.equal(applyMigrations(db), LATEST);
+        assert.equal(schemaVersion(db), LATEST);
       } finally {
         db.close();
       }
@@ -159,7 +162,7 @@ describe('openDatabase', () => {
 
       const db = openDatabase(dbPath);
       try {
-        assert.equal(schemaVersion(db), 2);
+        assert.equal(schemaVersion(db), LATEST);
         const user = db.prepare('SELECT telegram_id, is_main_admin FROM allowed_users').get();
         assert.deepEqual({ ...user }, { telegram_id: 7, is_main_admin: 0 });
         assert.equal(db.prepare('SELECT title FROM ideas').get()?.title, 'Старая идея');
@@ -173,6 +176,39 @@ describe('openDatabase', () => {
     }
   });
 
+  it('обновляет базу версии 2, сохраняя главного администратора', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      applyMigrations(db, MIGRATIONS.slice(0, 2));
+      db.exec(`INSERT INTO allowed_users (telegram_id, added_at, is_main_admin)
+               VALUES (7, '2026-01-01T00:00:00.000Z', 1)`);
+
+      applyMigrations(db);
+
+      const user = db
+        .prepare('SELECT telegram_id, is_main_admin, name, username FROM allowed_users')
+        .get();
+      assert.deepEqual({ ...user }, { telegram_id: 7, is_main_admin: 1, name: '', username: null });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('не допускает двух запросов без решения от одного человека на уровне схемы', () => {
+    const db = openDatabase(':memory:');
+    try {
+      const insert = db.prepare(
+        `INSERT INTO access_requests (telegram_id, name, created_at) VALUES (7, 'Имя', 'x')`,
+      );
+      insert.run();
+      assert.throws(() => insert.run(), /UNIQUE constraint failed/);
+      db.exec(`UPDATE access_requests SET status = 'rejected'`);
+      insert.run();
+    } finally {
+      db.close();
+    }
+  });
+
   it('выполняет следующую миграцию в транзакции и сохраняет данные', () => {
     const db = openDatabase(':memory:');
     try {
@@ -183,14 +219,14 @@ describe('openDatabase', () => {
       ).run();
 
       const addPriority: Migration = {
-        version: 3,
+        version: LATEST + 1,
         up(database) {
           database.exec(`ALTER TABLE ideas ADD COLUMN priority INTEGER NOT NULL DEFAULT 0`);
         },
       };
 
-      assert.equal(applyMigrations(db, [...MIGRATIONS, addPriority]), 3);
-      assert.equal(schemaVersion(db), 3);
+      assert.equal(applyMigrations(db, [...MIGRATIONS, addPriority]), LATEST + 1);
+      assert.equal(schemaVersion(db), LATEST + 1);
 
       const columns = (
         db.prepare('PRAGMA table_info(ideas)').all() as Array<{ name: string }>
@@ -215,7 +251,7 @@ describe('openDatabase', () => {
       insertIdea(db, 'Важная идея');
 
       const failing: Migration = {
-        version: 3,
+        version: LATEST + 1,
         up(database) {
           database.exec('ALTER TABLE ideas ADD COLUMN broken TEXT');
           throw new Error('миграция не удалась');
@@ -226,7 +262,7 @@ describe('openDatabase', () => {
         () => applyMigrations(db, [...MIGRATIONS, failing]),
         /миграция не удалась/,
       );
-      assert.equal(schemaVersion(db), 2);
+      assert.equal(schemaVersion(db), LATEST);
       const columns = (
         db.prepare('PRAGMA table_info(ideas)').all() as Array<{ name: string }>
       ).map((column) => column.name);
@@ -243,7 +279,7 @@ describe('openDatabase', () => {
     const dbPath = join(dir, 'ideas.db');
     try {
       const future = new DatabaseSync(dbPath);
-      future.exec('PRAGMA user_version = 3;');
+      future.exec(`PRAGMA user_version = ${LATEST + 1};`);
       future.close();
 
       assert.throws(() => openDatabase(dbPath), /новее, чем понимает код/);
@@ -252,7 +288,7 @@ describe('openDatabase', () => {
       try {
         assert.equal(
           Number((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version),
-          3,
+          LATEST + 1,
         );
       } finally {
         check.close();
@@ -269,7 +305,7 @@ describe('openDatabase', () => {
         () => applyMigrations(db, [{ version: 2, up() {} }]),
         /последовательные версии/,
       );
-      assert.equal(schemaVersion(db), 2);
+      assert.equal(schemaVersion(db), LATEST);
     } finally {
       db.close();
     }
