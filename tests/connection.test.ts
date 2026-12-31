@@ -194,6 +194,22 @@ describe('openDatabase', () => {
     }
   });
 
+  it('обновляет базу версии 3: прежние пользователи получают полный доступ', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      applyMigrations(db, MIGRATIONS.slice(0, 3));
+      db.exec(`INSERT INTO allowed_users (telegram_id, added_at, name)
+               VALUES (7, '2026-01-01T00:00:00.000Z', 'Имя')`);
+
+      applyMigrations(db);
+
+      const user = db.prepare('SELECT name, access, access_changed_at FROM allowed_users').get();
+      assert.deepEqual({ ...user }, { name: 'Имя', access: 'full', access_changed_at: null });
+    } finally {
+      db.close();
+    }
+  });
+
   it('не допускает двух запросов без решения от одного человека на уровне схемы', () => {
     const db = openDatabase(':memory:');
     try {

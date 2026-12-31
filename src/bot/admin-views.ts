@@ -1,4 +1,5 @@
-import type { AccessRequest, Profile } from '../db/access.ts';
+import type { AccessRequest, BotUser, Profile, UserAccess } from '../db/access.ts';
+import type { AccessLevel } from '../services/access.ts';
 import {
   TITLE_BUTTON_MAX_LENGTH,
   formatReminderTime,
@@ -10,6 +11,19 @@ export const ADMIN_PAGE_SIZE = 10;
 
 export const ADMIN_MENU_CALLBACK = 'admin:menu';
 export const ADMIN_REQUESTS_CALLBACK = 'admin:requests';
+export const ADMIN_USERS_CALLBACK = 'admin:users';
+
+const ACCESS_LABELS: Readonly<Record<UserAccess, string>> = {
+  full: '✅ Полный доступ',
+  restricted: '👁 Доступ ограничен',
+  blocked: '⛔ Заблокирован',
+};
+
+const ACCESS_ACTIONS: readonly { access: UserAccess; text: string; callback: string }[] = [
+  { access: 'full', text: '✅ Вернуть доступ', callback: 'user:restore' },
+  { access: 'restricted', text: '👁 Ограничить доступ', callback: 'user:restrict' },
+  { access: 'blocked', text: '⛔ Заблокировать', callback: 'user:block' },
+];
 
 type Rows = InlineKeyboardButton[][];
 
@@ -26,10 +40,15 @@ function profileLines(profile: Profile): string[] {
   ];
 }
 
-export function requestCard(request: AccessRequest): string {
+/**
+ * Карточка запроса. Если человека раньше ограничили или заблокировали, это видно сразу:
+ * одобрение снимет такой статус.
+ */
+export function requestCard(request: AccessRequest, level: AccessLevel): string {
   return [
     '🔑 Запрос доступа',
     ...profileLines(request),
+    ...(level === 'restricted' || level === 'blocked' ? [`Статус: ${ACCESS_LABELS[level]}`] : []),
     `Отправлен: ${formatReminderTime(request.createdAt)}`,
   ].join('\n');
 }
@@ -52,6 +71,29 @@ export function requestButton(request: AccessRequest): InlineKeyboardButton {
     text: truncateText(profileLabel(request), TITLE_BUTTON_MAX_LENGTH),
     callback_data: `admin:request:${request.id}`,
   };
+}
+
+function userStatus(user: BotUser): string {
+  return user.isMainAdmin ? '👑 Главный администратор' : ACCESS_LABELS[user.access];
+}
+
+export function userCard(user: BotUser): string {
+  return ['👤 Пользователь', ...profileLines(user), `Статус: ${userStatus(user)}`].join('\n');
+}
+
+export function userButton(user: BotUser): InlineKeyboardButton {
+  const icon = userStatus(user).split(' ')[0];
+  return {
+    text: truncateText(`${icon} ${profileLabel(user)}`, TITLE_BUTTON_MAX_LENGTH),
+    callback_data: `admin:user:${user.telegramId}`,
+  };
+}
+
+/** Кнопки смены доступа, кроме уже действующего. */
+export function accessActionRows(user: BotUser): Rows {
+  return ACCESS_ACTIONS.filter((action) => action.access !== user.access).map((action) => [
+    { text: action.text, callback_data: `${action.callback}:${user.telegramId}` },
+  ]);
 }
 
 /**

@@ -7,6 +7,38 @@ export interface Profile {
   username: string | null;
 }
 
+/** Уровень доступа записанного в базу человека. */
+export type UserAccess = 'full' | 'restricted' | 'blocked';
+
+export interface BotUser extends Profile {
+  access: UserAccess;
+  /** Когда уровень доступа меняли последний раз; null, если не меняли. */
+  accessChangedAt: string | null;
+  isMainAdmin: boolean;
+}
+
+interface BotUserRow {
+  telegram_id: number;
+  name: string;
+  username: string | null;
+  access: string;
+  access_changed_at: string | null;
+  is_main_admin: number;
+}
+
+const USER_COLUMNS = 'telegram_id, name, username, access, access_changed_at, is_main_admin';
+
+function mapUser(row: BotUserRow): BotUser {
+  return {
+    telegramId: Number(row.telegram_id),
+    name: row.name,
+    username: row.username,
+    access: row.access as UserAccess,
+    accessChangedAt: row.access_changed_at,
+    isMainAdmin: Number(row.is_main_admin) === 1,
+  };
+}
+
 export type RequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface AccessRequest extends Profile {
@@ -50,11 +82,46 @@ export class AccessRepository {
     this.now = now;
   }
 
+  /** Есть ли у человека полный доступ. */
   isUser(telegramId: number): boolean {
-    return (
-      this.db.prepare('SELECT 1 FROM allowed_users WHERE telegram_id = ?').get(telegramId) !==
-      undefined
-    );
+    return this.getUser(telegramId)?.access === 'full';
+  }
+
+  getUser(telegramId: number): BotUser | null {
+    const row = this.db
+      .prepare(`SELECT ${USER_COLUMNS} FROM allowed_users WHERE telegram_id = ?`)
+      .get(telegramId) as unknown as BotUserRow | undefined;
+    return row === undefined ? null : mapUser(row);
+  }
+
+  /** Все записанные в базу люди, от старых к новым. */
+  listUsers(): BotUser[] {
+    const rows = this.db
+      .prepare(`SELECT ${USER_COLUMNS} FROM allowed_users ORDER BY added_at ASC, telegram_id ASC`)
+      .all() as unknown as BotUserRow[];
+    return rows.map(mapUser);
+  }
+
+  /** Запоминает текущее имя уже записанного человека. */
+  updateProfile(profile: Profile): void {
+    this.db
+      .prepare(
+        `UPDATE allowed_users SET name = ?, username = ?
+         WHERE telegram_id = ? AND (name IS NOT ? OR username IS NOT ?)`,
+      )
+      .run(profile.name, profile.username, profile.telegramId, profile.name, profile.username);
+  }
+
+  /**
+   * Меняет уровень доступа записанного человека. Возврат полного доступа закрывает
+   * его ожидающий запрос. Возвращает false, если менять нечего.
+   */
+  setAccess(telegramId: number, access: UserAccess, adminId: number): boolean {
+    return this.transaction(() => {
+      const changed = this.writeAccess(telegramId, access);
+      if (changed && access === 'full') this.closePendingRequest(telegramId, adminId);
+      return changed;
+    });
   }
 
   addUser(telegramId: number): void {
@@ -72,7 +139,8 @@ export class AccessRepository {
 
   /**
    * Делает пользователя главным администратором, добавляя его при необходимости.
-   * Прежний главный остаётся пользователем. Ожидающий запрос нового главного закрывается.
+   * Прежний главный остаётся пользователем. Новый главный получает полный доступ,
+   * его ожидающий запрос закрывается.
    */
   setMainAdmin(telegramId: number): void {
     this.transaction(() => {
@@ -81,6 +149,7 @@ export class AccessRepository {
       this.db
         .prepare('UPDATE allowed_users SET is_main_admin = 1 WHERE telegram_id = ?')
         .run(telegramId);
+      this.writeAccess(telegramId, 'full');
       this.closePendingRequest(telegramId, telegramId);
     });
   }
@@ -161,12 +230,21 @@ export class AccessRepository {
       const request = this.getRequest(id);
       if (request !== null && decision === 'approved') {
         this.addUser(request.telegramId);
-        this.db
-          .prepare('UPDATE allowed_users SET name = ?, username = ? WHERE telegram_id = ?')
-          .run(request.name, request.username, request.telegramId);
+        this.updateProfile(request);
+        this.writeAccess(request.telegramId, 'full');
       }
       return request;
     });
+  }
+
+  private writeAccess(telegramId: number, access: UserAccess): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE allowed_users SET access = ?, access_changed_at = ?
+         WHERE telegram_id = ? AND access <> ?`,
+      )
+      .run(access, this.now().toISOString(), telegramId, access);
+    return Number(result.changes) > 0;
   }
 
   private closePendingRequest(telegramId: number, adminId: number): void {

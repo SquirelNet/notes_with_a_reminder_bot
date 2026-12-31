@@ -82,6 +82,16 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    up(db) {
+      db.exec(`
+        ALTER TABLE allowed_users ADD COLUMN access TEXT NOT NULL DEFAULT 'full'
+          CHECK (access IN ('full','restricted','blocked'));
+        ALTER TABLE allowed_users ADD COLUMN access_changed_at TEXT;
+      `);
+    },
+  },
 ];
 
 function getUserVersion(db: DatabaseSync): number {

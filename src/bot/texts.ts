@@ -11,6 +11,12 @@ export const ADMIN_COMMAND_HELP = '/admin — управление доступ�
 export const ACCESS_DENIED_TEXT =
   'У вас нет доступа к боту. Чтобы запросить его, отправьте /start.';
 
+/** Приходит при смене статуса и в ответ на запрещённое действие. */
+export const ACCESS_RESTRICTED_TEXT =
+  'Ваш доступ ограничен: можно только смотреть свои идеи. Запросить полный доступ: /start.';
+
+export const ACCESS_BLOCKED_TEXT = 'Ваш доступ заблокирован. Запросить его снова: /start.';
+
 export const REQUEST_SENT_TEXT = 'Запрос отправлен, дождитесь решения.';
 
 export const REQUEST_PENDING_TEXT = 'Ваш запрос уже на рассмотрении, дождитесь решения.';
@@ -34,6 +40,16 @@ export const NO_REQUESTS_TEXT = 'Запросов без решения нет.'
 export function requestsTitle(count: number): string {
   return `Запросы без решения (${count})`;
 }
+
+export function usersTitle(count: number): string {
+  return `Пользователи (${count})\n\n👑 главный администратор, ✅ полный доступ, 👁 только просмотр, ⛔ заблокирован`;
+}
+
+export const USER_NOT_FOUND_TEXT = 'Пользователь не найден.';
+
+export const CANNOT_MODERATE_TEXT = 'Изменить доступ можно только обычному пользователю.';
+
+export const STATUS_UNCHANGED_TEXT = 'Этот статус уже установлен.';
 
 export const REQUEST_ALREADY_DECIDED_TEXT = 'Запрос уже решён';
 
