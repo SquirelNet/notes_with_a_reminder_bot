@@ -163,6 +163,7 @@ export function listMessages(ideas: readonly Idea[]): string[] {
 
   return messages;
 }
+
 export function skipKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: 'Пропустить', callback_data: ADD_SKIP_CALLBACK }]],
