@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
 
 import type { Bot } from 'grammy';
-import type { BotFullInfo, CallbackQuery, Message, Update, User } from 'grammy/types';
+import type {
+  BotFullInfo,
+  CallbackQuery,
+  InputRichBlock,
+  InputRichMessage,
+  Message,
+  RichText,
+  Update,
+  User,
+} from 'grammy/types';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { createBot } from '../src/bot/index.ts';
+import { cardMessage, reminderNotification } from '../src/bot/views.ts';
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from '../src/bot/views.ts';
 import { AccessRepository } from '../src/db/access.ts';
 import { openDatabase } from '../src/db/connection.ts';
-import { IdeaRepository } from '../src/db/ideas.ts';
-import { ReminderRepository } from '../src/db/reminders.ts';
+import { type Idea, IdeaRepository } from '../src/db/ideas.ts';
+import { type Reminder, ReminderRepository } from '../src/db/reminders.ts';
 
 export const TEST_BOT_TOKEN = '123456:TEST-token';
 export const DEFAULT_ADMIN_ID = 1000;
@@ -181,7 +191,8 @@ export function installApiStub(bot: Bot): ApiStub {
       } as never;
     }
     const chatId = (payload as { chat_id?: unknown }).chat_id;
-    if (method === 'sendMessage' && (sendBehavior === 'fail' || unreachable.has(chatId))) {
+    const sends = method === 'sendMessage' || method === 'sendRichMessage';
+    if (sends && (sendBehavior === 'fail' || unreachable.has(chatId))) {
       return {
         ok: false,
         error_code: 403,
@@ -221,22 +232,61 @@ export function installApiStub(bot: Bot): ApiStub {
   };
 }
 
+function richText(text: RichText): string {
+  if (typeof text === 'string') return text;
+  if (Array.isArray(text)) return text.map(richText).join('');
+  return text.type === 'button' ? richText(text.button.text) : '';
+}
+
+function blocksText(blocks: readonly InputRichBlock[]): string {
+  return blocks.map((block) => (block.type === 'paragraph' ? richText(block.text) : '')).join('\n');
+}
+
+/** Видимый текст сообщения: обычного или карточки из блоков. */
+export function messageText(payload: Record<string, unknown>): string {
+  const blocks = (payload.rich_message as InputRichMessage | undefined)?.blocks;
+  return blocks === undefined ? String(payload.text) : blocksText(blocks);
+}
+
+/** Текст карточки идеи, каким его увидит человек с полным доступом. */
+export function cardText(idea: Idea, reminder?: Reminder | null): string {
+  return blocksText(cardMessage(idea, { reminder }).blocks ?? []);
+}
+
+/** Текст уведомления о напоминании. */
+export function notificationText(idea: Idea): string {
+  return blocksText(reminderNotification(idea).blocks ?? []);
+}
+
+/** Обычные сообщения и карточки по порядку отправки. Списки идей сюда не входят. */
+export function sentMessages(api: ApiStub): ApiCall[] {
+  return api.calls.filter(
+    (call) =>
+      call.method === 'sendMessage' ||
+      (call.method === 'sendRichMessage' &&
+        (call.payload.rich_message as InputRichMessage).blocks !== undefined),
+  );
+}
+
+export function lastSent(api: ApiStub): ApiCall {
+  const last = sentMessages(api).at(-1);
+  assert.ok(last, 'ожидалось отправленное сообщение, но его не было');
+  return last;
+}
+
 export function sentTexts(api: ApiStub): string[] {
-  return api.callsOf('sendMessage').map((call) => String(call.payload.text));
+  return sentMessages(api).map((call) => messageText(call.payload));
 }
 
 export function lastSentText(api: ApiStub): string {
-  const calls = api.callsOf('sendMessage');
-  const last = calls[calls.length - 1];
-  assert.ok(last, 'ожидался вызов sendMessage, но его не было');
-  return String(last.payload.text);
+  return messageText(lastSent(api).payload);
 }
-
 /** Разметка сообщений со списком идей, по порядку отправки. */
 export function sentLists(api: ApiStub): string[] {
   return api
     .callsOf('sendRichMessage')
-    .map((call) => String((call.payload.rich_message as { html?: string }).html));
+    .map((call) => (call.payload.rich_message as InputRichMessage).html)
+    .filter((html) => html !== undefined);
 }
 
 /** Нажимаемые названия из разметки списка. */
@@ -247,10 +297,9 @@ export function listItems(html: string): { data: string; title: string }[] {
 
 /** Тексты, отправленные в конкретный чат. */
 export function textsTo(api: ApiStub, chatId: number): string[] {
-  return api
-    .callsOf('sendMessage')
+  return sentMessages(api)
     .filter((call) => call.payload.chat_id === chatId)
-    .map((call) => String(call.payload.text));
+    .map((call) => messageText(call.payload));
 }
 
 export function lastTextTo(api: ApiStub, chatId: number): string {
@@ -279,7 +328,7 @@ export function lastEditedText(api: ApiStub): string {
   const calls = api.callsOf('editMessageText');
   const last = calls[calls.length - 1];
   assert.ok(last, 'ожидался вызов editMessageText, но его не было');
-  return String(last.payload.text);
+  return messageText(last.payload);
 }
 
 export function lastCallbackAnswer(api: ApiStub): Record<string, unknown> {

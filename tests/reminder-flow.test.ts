@@ -16,9 +16,8 @@ import {
   statusChangedText,
 } from '../src/bot/texts.ts';
 import {
-  REMIND_EDIT_BUTTON_TEXT,
+  REMIND_BUTTON_TEXT,
   cardKeyboard,
-  formatCard,
   formatReminderTime,
   type InlineKeyboardMarkup,
 } from '../src/bot/views.ts';
@@ -31,6 +30,8 @@ import {
   sendMessage,
   sentTexts,
   sentLists,
+  cardText,
+  sentMessages,
 } from './helpers.ts';
 
 const START_ISO = '2026-03-01T10:00:00.000Z';
@@ -62,7 +63,7 @@ function plusMinutes(iso: string, minutes: number): string {
 
 function reminderButton(payload: Record<string, unknown> | undefined) {
   const keyboard = payload?.reply_markup as InlineKeyboardMarkup;
-  return keyboard.inline_keyboard.at(-1)?.[0];
+  return keyboard.inline_keyboard.at(-1)?.at(-1);
 }
 
 describe('ReminderFlow', () => {
@@ -89,7 +90,7 @@ describe('ReminderFlow', () => {
   });
 });
 
-describe('кнопка «⏰ Напомнить» и приглашение ввести срок', () => {
+describe('кнопка ⏰ и приглашение ввести срок', () => {
   it('отвечает на нажатие, присылает приглашение и не меняет карточку', async () => {
     const { test } = setup();
     try {
@@ -131,13 +132,13 @@ describe('установка срока напоминания', () => {
 
       assert.deepEqual(sentTexts(test.api), [
         reminderSetText(expectedDate),
-        formatCard(idea, reminder),
+        cardText(idea, reminder),
       ]);
       assert.ok(lastSentText(test.api).includes(`⏰ Напоминание: ${expectedDate}`));
 
-      const payload = test.api.lastCall('sendMessage')?.payload;
-      assert.deepEqual(payload?.reply_markup, cardKeyboard(idea, reminder));
-      assert.equal(reminderButton(payload)?.text, REMIND_EDIT_BUTTON_TEXT);
+      const payload = sentMessages(test.api).at(-1)?.payload;
+      assert.deepEqual(payload?.reply_markup, cardKeyboard(idea));
+      assert.equal(reminderButton(payload)?.text, REMIND_BUTTON_TEXT);
       assert.equal(reminderButton(payload)?.callback_data, `remind:${idea.id}`);
       assert.equal(test.api.callsOf('editMessageText').length, 0);
     } finally {
@@ -301,7 +302,7 @@ describe('доступ к кнопке напоминания', () => {
       const answer = lastCallbackAnswer(test.api);
       assert.equal(answer.text, IDEA_NOT_FOUND_TEXT);
       assert.equal(answer.show_alert, true);
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
       assert.equal(test.api.callsOf('editMessageText').length, 0);
       assert.equal(test.reminders.getForIdea(foreign.id, 2), null);
 
@@ -323,7 +324,7 @@ describe('доступ к кнопке напоминания', () => {
         const answer = lastCallbackAnswer(test.api);
         assert.equal(answer.text, IDEA_NOT_FOUND_TEXT, data);
         assert.equal(answer.show_alert, true, data);
-        assert.equal(test.api.callsOf('sendMessage').length, 0, data);
+        assert.equal(sentMessages(test.api).length, 0, data);
       }
 
       test.api.clear();
@@ -359,7 +360,7 @@ describe('переназначение напоминания', () => {
       const expectedDate = formatReminderTime(expectedIso);
       assert.deepEqual(sentTexts(test.api), [
         reminderSetText(expectedDate),
-        formatCard(idea, reminder),
+        cardText(idea, reminder),
       ]);
       assert.ok(lastSentText(test.api).includes(`⏰ Напоминание: ${expectedDate}`));
       assert.deepEqual(test.reminders.listDue(oldDue), []);
@@ -384,13 +385,13 @@ describe('активное напоминание в карточке', () => {
       test.api.clear();
       await clickButton(test.bot, 1, `open:${idea.id}`, { messageId: 70 });
 
-      assert.equal(lastEditedText(test.api), formatCard(idea, reminder));
+      assert.equal(lastEditedText(test.api), cardText(idea, reminder));
       assert.ok(lastEditedText(test.api).includes(`⏰ Напоминание: ${reminderDate}`));
       assert.deepEqual(
         test.api.lastCall('editMessageText')?.payload.reply_markup,
-        cardKeyboard(idea, reminder),
+        cardKeyboard(idea),
       );
-      assert.equal(reminderButton(test.api.lastCall('editMessageText')?.payload)?.text, REMIND_EDIT_BUTTON_TEXT);
+      assert.equal(reminderButton(test.api.lastCall('editMessageText')?.payload)?.text, REMIND_BUTTON_TEXT);
 
       test.api.clear();
       await clickButton(test.bot, 1, `status:${idea.id}:in_progress`, { messageId: 70 });
@@ -401,12 +402,12 @@ describe('активное напоминание в карточке', () => {
       assert.equal(lastCallbackAnswer(test.api).text, statusChangedText('🔨 В работе'));
       assert.equal(
         lastEditedText(test.api),
-        formatCard(idea, reminder).replace('🆕 Новая', '🔨 В работе'),
+        cardText(idea, reminder).replace('🆕 Новая', '🔨 В работе'),
       );
       assert.ok(lastEditedText(test.api).includes(`⏰ Напоминание: ${reminderDate}`));
       assert.deepEqual(
         test.api.lastCall('editMessageText')?.payload.reply_markup,
-        cardKeyboard(updated, reminder),
+        cardKeyboard(updated),
       );
       assert.equal(test.reminders.getForIdea(idea.id, 1)?.remindAt, reminder.remindAt);
       assert.equal(clock.now().toISOString(), START_ISO);
@@ -415,7 +416,7 @@ describe('активное напоминание в карточке', () => {
     }
   });
 
-  it('у идеи без напоминания открывается карточка с кнопкой «⏰ Напомнить»', async () => {
+  it('у идеи без напоминания открывается карточка с кнопкой ⏰', async () => {
     const { test } = setup();
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
@@ -423,9 +424,9 @@ describe('активное напоминание в карточке', () => {
 
       await clickButton(test.bot, 1, `open:${idea.id}`, { messageId: 71 });
 
-      assert.equal(lastEditedText(test.api), formatCard(idea));
+      assert.equal(lastEditedText(test.api), cardText(idea));
       assert.ok(!lastEditedText(test.api).includes('⏰ Напоминание:'));
-      assert.equal(reminderButton(test.api.lastCall('editMessageText')?.payload)?.text, '⏰ Напомнить');
+      assert.equal(reminderButton(test.api.lastCall('editMessageText')?.payload)?.text, REMIND_BUTTON_TEXT);
     } finally {
       test.close();
     }

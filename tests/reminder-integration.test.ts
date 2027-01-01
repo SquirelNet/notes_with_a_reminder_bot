@@ -6,10 +6,7 @@ import { describe, it } from 'node:test';
 
 import {
   REMIND_BUTTON_TEXT,
-  REMIND_EDIT_BUTTON_TEXT,
   cardKeyboard,
-  formatCard,
-  formatReminderNotification,
   formatReminderTime,
   type InlineKeyboardMarkup,
 } from '../src/bot/views.ts';
@@ -17,7 +14,16 @@ import {
   startReminderScheduler,
   type ReminderScheduler,
 } from '../src/services/reminders.ts';
-import { clickButton, createTestBot, sendMessage, sentTexts } from './helpers.ts';
+import {
+  clickButton,
+  createTestBot,
+  sendMessage,
+  sentTexts,
+  cardText,
+  notificationText,
+  messageText,
+  sentMessages,
+} from './helpers.ts';
 
 function makeClock(initialIso: string) {
   let current = new Date(initialIso);
@@ -44,7 +50,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1000): Promise<void
 
 function reminderButtonOf(payload: Record<string, unknown> | undefined) {
   const keyboard = payload?.reply_markup as InlineKeyboardMarkup;
-  return keyboard.inline_keyboard.at(-1)?.[0];
+  return keyboard.inline_keyboard.at(-1)?.at(-1);
 }
 
 describe('напоминания на файловой БД через перезапуск бота', () => {
@@ -95,23 +101,23 @@ describe('напоминания на файловой БД через пере�
         });
 
         await new Promise((resolve) => setTimeout(resolve, 30));
-        assert.equal(second.api.callsOf('sendMessage').length, 0, 'до срока слать нельзя');
+        assert.equal(sentMessages(second.api).length, 0, 'до срока слать нельзя');
 
         clock.set('2026-03-01T11:00:00.000Z');
         await waitFor(
           () =>
-            second.api.callsOf('sendMessage').length === 1 &&
+            sentMessages(second.api).length === 1 &&
             second.reminders.getForIdea(ideaId, ownerId) === null,
         );
 
-        const delivered = second.api.callsOf('sendMessage')[0];
+        const delivered = sentMessages(second.api)[0];
         const idea = second.ideas.getByIdForOwner(ideaId, ownerId);
         assert.ok(idea);
         assert.equal(delivered.payload.chat_id, ownerId);
-        assert.equal(delivered.payload.text, formatReminderNotification(idea));
+        assert.equal(messageText(delivered.payload), notificationText(idea));
         assert.equal(
-          delivered.payload.text,
-          '⏰ Напоминание!\n\n#1 · 🆕 Новая\nПозвонить врачу\n\nЗаписаться на приём',
+          messageText(delivered.payload),
+          '⏰ Напоминание!\n#1 · 🆕 Новая\nПозвонить врачу ✏️\n\nЗаписаться на приём ✏️',
         );
         assert.deepEqual(delivered.payload.reply_markup, cardKeyboard(idea));
         assert.equal(reminderButtonOf(delivered.payload)?.text, REMIND_BUTTON_TEXT);
@@ -148,15 +154,15 @@ describe('напоминания на файловой БД через пере�
         });
         await waitFor(
           () =>
-            fourth.api.callsOf('sendMessage').length === 1 &&
+            sentMessages(fourth.api).length === 1 &&
             fourth.reminders.getForIdea(ideaId, ownerId) === null,
         );
 
-        const delivered = fourth.api.callsOf('sendMessage')[0];
+        const delivered = sentMessages(fourth.api)[0];
         const idea = fourth.ideas.getByIdForOwner(ideaId, ownerId);
         assert.ok(idea);
         assert.equal(delivered.payload.chat_id, ownerId);
-        assert.equal(delivered.payload.text, formatReminderNotification(idea));
+        assert.equal(messageText(delivered.payload), notificationText(idea));
         assert.deepEqual(delivered.payload.reply_markup, cardKeyboard(idea));
         assert.equal(reminderButtonOf(delivered.payload)?.callback_data, `remind:${ideaId}`);
         overdueScheduler.stop();
@@ -175,10 +181,10 @@ describe('напоминания на файловой БД через пере�
             (text) => text === `✅ Напоминание установлено на ${formatReminderTime(reSet.remindAt)}.`,
           ),
         );
-        assert.equal(fourth.api.lastCall('sendMessage')?.payload.text, formatCard(idea, reSet));
+        assert.equal(messageText(sentMessages(fourth.api).at(-1)!.payload), cardText(idea, reSet));
         assert.equal(
-          reminderButtonOf(fourth.api.lastCall('sendMessage')?.payload)?.text,
-          REMIND_EDIT_BUTTON_TEXT,
+          reminderButtonOf(sentMessages(fourth.api).at(-1)?.payload)?.text,
+          REMIND_BUTTON_TEXT,
         );
 
         // И оно тоже доставляется в новый срок после очередного перезапуска.
@@ -193,12 +199,12 @@ describe('напоминания на файловой БД через пере�
           });
           await waitFor(
             () =>
-              fifth.api.callsOf('sendMessage').length === 1 &&
+              sentMessages(fifth.api).length === 1 &&
               fifth.reminders.getForIdea(ideaId, ownerId) === null,
           );
           assert.equal(
-            fifth.api.callsOf('sendMessage')[0].payload.text,
-            formatReminderNotification(idea),
+            messageText(sentMessages(fifth.api)[0]!.payload),
+            notificationText(idea),
           );
         } finally {
           fifthScheduler?.stop();

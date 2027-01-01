@@ -28,6 +28,7 @@ import {
   textsTo,
   type CreateTestBotOptions,
   type TestBot,
+  sentMessages,
 } from './helpers.ts';
 
 const ADMIN = 1;
@@ -150,7 +151,7 @@ describe('уведомление администраторов', () => {
       assert.match(text, /ID: 300/);
       const id = pendingId(test);
       assert.deepEqual(
-        buttonsOf(test.api.callsOf('sendMessage')[0].payload).map((b) => b.callback_data),
+        buttonsOf(sentMessages(test.api)[0].payload).map((b) => b.callback_data),
         [`req:approve:${id}`, `req:reject:${id}`],
       );
     }));
@@ -293,7 +294,7 @@ describe('меню /admin', () => {
       const id = pendingId(test);
 
       await sendMessage(test.bot, ADMIN, '/admin');
-      const menu = buttonsOf(test.api.lastCall('sendMessage')?.payload);
+      const menu = buttonsOf(sentMessages(test.api).at(-1)?.payload);
       assert.ok(menu.some((b) => b.callback_data === 'admin:requests:0' && /1/.test(b.text)));
 
       await clickButton(test.bot, ADMIN, 'admin:requests:0');

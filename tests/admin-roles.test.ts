@@ -26,6 +26,7 @@ import {
   textsTo,
   type CreateTestBotOptions,
   type TestBot,
+  sentMessages,
 } from './helpers.ts';
 
 const MAIN = 1;
@@ -56,7 +57,7 @@ function editedCallbacks(test: TestBot): string[] {
 
 async function menuCallbacks(test: TestBot, userId: number): Promise<string[]> {
   await sendMessage(test.bot, userId, '/admin');
-  return buttonsOf(test.api.lastCall('sendMessage')?.payload).map((b) => b.callback_data);
+  return buttonsOf(sentMessages(test.api).at(-1)?.payload).map((b) => b.callback_data);
 }
 
 describe('раздел «Администраторы»', () => {

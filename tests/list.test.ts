@@ -6,7 +6,6 @@ import {
   LIST_MAX_HTML_BYTES,
   LIST_MAX_ITEMS,
   LIST_MAX_TEXT_LENGTH,
-  formatCard,
 } from '../src/bot/views.ts';
 import {
   clickButton,
@@ -17,6 +16,7 @@ import {
   sendMessage,
   sentLists,
   type TestBot,
+  cardText,
 } from './helpers.ts';
 
 async function withBot(run: (test: TestBot) => Promise<void>): Promise<void> {
@@ -73,7 +73,7 @@ describe('Просмотр списка идей', () => {
 
       await clickButton(test.bot, 1, listItems(html)[1].data);
 
-      assert.equal(lastEditedText(test.api), formatCard(idea));
+      assert.equal(lastEditedText(test.api), cardText(idea));
     }));
 
   it('Больше двадцати идей', () =>

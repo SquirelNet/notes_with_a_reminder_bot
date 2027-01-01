@@ -12,6 +12,9 @@ export interface Idea {
   updatedAt: string;
 }
 
+/** Поле идеи, текст которого можно изменить. Совпадает с именем колонки. */
+export type IdeaTextField = 'title' | 'description';
+
 export interface NewIdeaInput {
   title: string;
   description?: string;
@@ -96,6 +99,17 @@ export class IdeaRepository {
     const result = this.db
       .prepare('UPDATE ideas SET status = ?, updated_at = ? WHERE id = ? AND owner_id = ?')
       .run(status, timestamp, id, ownerId);
+
+    if (Number(result.changes) === 0) return null;
+    return this.getByIdForOwner(id, ownerId);
+  }
+
+  /** Меняет заголовок или описание по тем же правилам, что и `updateStatus`. */
+  updateText(id: number, ownerId: number, field: IdeaTextField, value: string): Idea | null {
+    const timestamp = this.now().toISOString();
+    const result = this.db
+      .prepare(`UPDATE ideas SET ${field} = ?, updated_at = ? WHERE id = ? AND owner_id = ?`)
+      .run(value, timestamp, id, ownerId);
 
     if (Number(result.changes) === 0) return null;
     return this.getByIdForOwner(id, ownerId);

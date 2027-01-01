@@ -1,6 +1,9 @@
-import type { Idea } from '../db/ideas.ts';
+import type { InputRichBlock, InputRichMessage, RichText } from 'grammy/types';
+
+import type { Idea, IdeaTextField } from '../db/ideas.ts';
 import type { Reminder } from '../db/reminders.ts';
 import { STATUS_LIST, getStatus, statusLabel } from '../domain/status.ts';
+import { editQuery } from './edit-message.ts';
 
 export interface InlineKeyboardButton {
   text: string;
@@ -20,8 +23,8 @@ export const LIST_MAX_TEXT_LENGTH = 30_000;
 export const LIST_MAX_ITEMS = 450;
 export const TITLE_BUTTON_MAX_LENGTH = 40;
 export const ADD_SKIP_CALLBACK = 'add:skip';
-export const REMIND_BUTTON_TEXT = '⏰ Напомнить';
-export const REMIND_EDIT_BUTTON_TEXT = '⏰ Изменить напоминание';
+export const REMIND_BUTTON_TEXT = '⏰';
+export const NO_DESCRIPTION_TEXT = 'Без описания';
 export const REMINDER_NOTIFICATION_HEADER = '⏰ Напоминание!';
 
 export function openIdeaCallback(ideaId: number): string {
@@ -56,53 +59,84 @@ export function formatReminderTime(remindAtIso: string): string {
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function formatCard(idea: Idea, reminder?: Reminder | null): string {
-  const header = `#${idea.id} · ${statusLabel(idea.status)}`;
-  const lines = [header, idea.title];
-  if (idea.description.trim() !== '') {
-    lines.push('', idea.description);
-  }
-  if (reminder !== undefined && reminder !== null) {
-    lines.push('', `⏰ Напоминание: ${formatReminderTime(reminder.remindAt)}`);
-  }
-  return lines.join('\n');
+export interface CardOptions {
+  reminder?: Reminder | null;
+  /** Показывать ли кнопки ✏️: человек с ограниченным доступом менять ничего не может. */
+  canEdit?: boolean;
 }
 
 /**
- * Текст уведомления, которое приходит в срок: шапка и карточка идеи
+ * Карточка идеи как Rich Message: только так кнопку ✏️ можно поставить сразу после текста.
+ * Блоки, а не HTML: текст идеи не нужно экранировать, переносы строк сохраняются.
+ */
+export function cardMessage(
+  idea: Idea,
+  { reminder = null, canEdit = true }: CardOptions = {},
+): InputRichMessage {
+  const pencil = (field: IdeaTextField, current: string): RichText[] =>
+    canEdit
+      ? [
+          ' ',
+          {
+            type: 'button',
+            button: {
+              text: '✏️',
+              switch_inline_query_current_chat: editQuery(idea.id, field, current),
+            },
+          },
+        ]
+      : [];
+
+  const content: RichText[] = [idea.title, ...pencil('title', idea.title)];
+  if (idea.description.trim() !== '') {
+    content.push('\n\n', idea.description, ...pencil('description', idea.description));
+  } else if (canEdit) {
+    content.push('\n\n', NO_DESCRIPTION_TEXT, ...pencil('description', ''));
+  }
+
+  const blocks: InputRichBlock[] = [
+    { type: 'paragraph', text: `#${idea.id} · ${statusLabel(idea.status)}` },
+    { type: 'paragraph', text: content },
+  ];
+  if (reminder !== null) {
+    blocks.push({
+      type: 'paragraph',
+      text: `⏰ Напоминание: ${formatReminderTime(reminder.remindAt)}`,
+    });
+  }
+  return { blocks };
+}
+
+/**
+ * Уведомление, которое приходит в срок: шапка и карточка идеи
  * (без строки напоминания — оно уже сработало и удаляется).
  */
-export function formatReminderNotification(idea: Idea): string {
-  return `${REMINDER_NOTIFICATION_HEADER}\n\n${formatCard(idea)}`;
+export function reminderNotification(idea: Idea): InputRichMessage {
+  return {
+    blocks: [
+      { type: 'paragraph', text: REMINDER_NOTIFICATION_HEADER },
+      ...(cardMessage(idea).blocks ?? []),
+    ],
+  };
 }
 
 /**
- * Inline-клавиатура карточки: статусы, кроме текущего, по две в ряд,
- * и отдельным рядом кнопка напоминания.
+ * Клавиатура под карточкой: один ряд значков — статусы, кроме текущего, и напоминание.
  */
-export function cardKeyboard(idea: Idea, reminder?: Reminder | null): InlineKeyboardMarkup {
-  const buttons: InlineKeyboardButton[] = STATUS_LIST.filter(
+export function cardKeyboard(idea: Idea): InlineKeyboardMarkup {
+  const statuses: InlineKeyboardButton[] = STATUS_LIST.filter(
     (meta) => meta.code !== idea.status,
   ).map((meta) => ({
-    text: `${meta.emoji} ${meta.label}`,
+    text: meta.emoji,
     callback_data: setStatusCallback(idea.id, meta.code),
   }));
 
-  const rows: InlineKeyboardButton[][] = [];
-  for (let i = 0; i < buttons.length; i += 2) {
-    rows.push(buttons.slice(i, i + 2));
-  }
-
-  rows.push([
-    {
-      text: reminder !== undefined && reminder !== null ? REMIND_EDIT_BUTTON_TEXT : REMIND_BUTTON_TEXT,
-      callback_data: remindIdeaCallback(idea.id),
-    },
-  ]);
-
-  return { inline_keyboard: rows };
+  return {
+    inline_keyboard: [
+      [...statuses, { text: REMIND_BUTTON_TEXT, callback_data: remindIdeaCallback(idea.id) }],
+    ],
+  };
 }
-
 export function listMessageText(count: number): string {
   return `Ваши идеи (${count})`;
 }

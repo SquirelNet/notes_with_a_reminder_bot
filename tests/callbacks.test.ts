@@ -9,7 +9,6 @@ import {
 } from '../src/bot/texts.ts';
 import {
   cardKeyboard,
-  formatCard,
   type InlineKeyboardMarkup,
 } from '../src/bot/views.ts';
 import {
@@ -17,6 +16,9 @@ import {
   createTestBot,
   lastCallbackAnswer,
   lastEditedText,
+  cardText,
+  messageText,
+  sentMessages,
 } from './helpers.ts';
 
 function callbackButtons(payload: Record<string, unknown>): string[] {
@@ -38,16 +40,16 @@ describe('callback open:<id>', () => {
       assert.ok(edit);
       assert.equal(edit.payload.chat_id, 1);
       assert.equal(edit.payload.message_id, 42);
-      assert.equal(edit.payload.text, formatCard(idea));
-      assert.ok(String(edit.payload.text).includes('Описание идеи'));
+      assert.equal(messageText(edit.payload), cardText(idea));
+      assert.ok(messageText(edit.payload).includes('Описание идеи'));
       assert.deepEqual(edit.payload.reply_markup, cardKeyboard(idea));
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }
   });
 
-  it('не показывает чужую идею и сообщает, что она не найдена', async () => {
+  it('Чужая идея недоступна', async () => {
     const test = createTestBot({ users: [1, 2] });
     try {
       const foreign = test.ideas.create(2, { title: 'Чужая идея' });
@@ -59,7 +61,7 @@ describe('callback open:<id>', () => {
       assert.equal(answer.text, IDEA_NOT_FOUND_TEXT);
       assert.equal(answer.show_alert, true);
       assert.equal(test.api.callsOf('editMessageText').length, 0);
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }
@@ -75,7 +77,7 @@ describe('callback open:<id>', () => {
         const answer = lastCallbackAnswer(test.api);
         assert.equal(answer.text, IDEA_NOT_FOUND_TEXT, data);
         assert.equal(test.api.callsOf('editMessageText').length, 0, data);
-        assert.equal(test.api.callsOf('sendMessage').length, 0, data);
+        assert.equal(sentMessages(test.api).length, 0, data);
       }
     } finally {
       test.close();
@@ -84,7 +86,7 @@ describe('callback open:<id>', () => {
 });
 
 describe('callback status:<id>:<code>', () => {
-  it('меняет статус, обновляет карточку и отвечает на нажатие', async () => {
+  it('Перевод идеи в работу', async () => {
     const test = createTestBot({ users: [1, 2] });
     try {
       const idea = test.ideas.create(1, { title: 'Моя идея', description: 'Описание' });
@@ -100,20 +102,35 @@ describe('callback status:<id>:<code>', () => {
       const edit = test.api.lastCall('editMessageText');
       assert.ok(edit);
       assert.equal(edit.payload.message_id, 43);
-      assert.ok(String(edit.payload.text).startsWith(`#${idea.id} · 🔨 В работе`));
-      assert.equal(edit.payload.text, formatCard(updated));
+      assert.ok(messageText(edit.payload).startsWith(`#${idea.id} · 🔨 В работе`));
+      assert.equal(messageText(edit.payload), cardText(updated));
       assert.deepEqual(edit.payload.reply_markup, cardKeyboard(updated));
 
       const callbacks = callbackButtons(edit.payload);
       assert.ok(!callbacks.includes(`status:${idea.id}:in_progress`));
       assert.ok(callbacks.includes(`status:${idea.id}:done`));
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }
   });
 
-  it('завершает идею и позволяет вернуть её в работу из «реализована» и «заброшена»', async () => {
+  it('Завершение идеи', async () => {
+    const test = createTestBot({ users: [1] });
+    try {
+      const idea = test.ideas.create(1, { title: 'Идея' });
+      test.ideas.updateStatus(idea.id, 1, 'in_progress');
+
+      await clickButton(test.bot, 1, `status:${idea.id}:done`, { messageId: 5 });
+
+      assert.equal(test.ideas.getByIdForOwner(idea.id, 1)?.status, 'done');
+      assert.ok(lastEditedText(test.api).startsWith(`#${idea.id} · ✅ Реализована`));
+    } finally {
+      test.close();
+    }
+  });
+
+  it('Возврат из завершённого статуса', async () => {
     const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
@@ -209,7 +226,7 @@ describe('ошибки редактирования и неизвестные д
 
       assert.equal(test.api.callsOf('answerCallbackQuery').length, 1);
       assert.equal(test.api.callsOf('editMessageText').length, 1);
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }
@@ -226,10 +243,10 @@ describe('ошибки редактирования и неизвестные д
 
       assert.equal(test.api.callsOf('answerCallbackQuery').length, 1);
       assert.equal(test.api.callsOf('editMessageText').length, 1);
-      const sent = test.api.lastCall('sendMessage');
+      const sent = sentMessages(test.api).at(-1);
       assert.ok(sent);
       assert.equal(sent.payload.chat_id, 1);
-      assert.equal(sent.payload.text, formatCard(idea));
+      assert.equal(messageText(sent.payload), cardText(idea));
       assert.deepEqual(sent.payload.reply_markup, cardKeyboard(idea));
     } finally {
       test.close();
@@ -248,9 +265,9 @@ describe('ошибки редактирования и неизвестные д
       assert.equal(test.ideas.getByIdForOwner(idea.id, 1)?.status, 'done');
       const updated = test.ideas.getByIdForOwner(idea.id, 1);
       assert.ok(updated);
-      const sent = test.api.lastCall('sendMessage');
+      const sent = sentMessages(test.api).at(-1);
       assert.ok(sent);
-      assert.equal(sent.payload.text, formatCard(updated));
+      assert.equal(messageText(sent.payload), cardText(updated));
       assert.deepEqual(sent.payload.reply_markup, cardKeyboard(updated));
     } finally {
       test.close();
@@ -264,7 +281,7 @@ describe('ошибки редактирования и неизвестные д
 
       assert.equal(lastCallbackAnswer(test.api).text, UNKNOWN_ACTION_TEXT);
       assert.equal(test.api.callsOf('editMessageText').length, 0);
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }

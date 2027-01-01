@@ -12,13 +12,19 @@ import {
   UNKNOWN_INPUT_TEXT,
   addDescriptionPrompt,
 } from '../src/bot/texts.ts';
-import { cardKeyboard, formatCard, skipKeyboard } from '../src/bot/views.ts';
+import {
+  cardKeyboard,
+  skipKeyboard,
+} from '../src/bot/views.ts';
 import {
   clickButton,
   createTestBot,
   lastCallbackAnswer,
   lastSentText,
   sendMessage,
+  cardText,
+  messageText,
+  sentMessages,
 } from './helpers.ts';
 
 async function createOwnerBot() {
@@ -37,7 +43,7 @@ describe('пошаговый ввод идеи (/add)', () => {
 
       await sendMessage(test.bot, 1, 'Бот для идей');
       assert.equal(lastSentText(test.api), addDescriptionPrompt('Бот для идей'));
-      assert.deepEqual(test.api.lastCall('sendMessage')?.payload.reply_markup, skipKeyboard());
+      assert.deepEqual(sentMessages(test.api).at(-1)?.payload.reply_markup, skipKeyboard());
 
       await sendMessage(test.bot, 1, 'MVP на Node.js');
 
@@ -47,8 +53,8 @@ describe('пошаговый ввод идеи (/add)', () => {
       assert.equal(idea.title, 'Бот для идей');
       assert.equal(idea.description, 'MVP на Node.js');
       assert.equal(idea.status, 'new');
-      assert.equal(lastSentText(test.api), formatCard(idea));
-      assert.deepEqual(test.api.lastCall('sendMessage')?.payload.reply_markup, cardKeyboard(idea));
+      assert.equal(lastSentText(test.api), cardText(idea));
+      assert.deepEqual(sentMessages(test.api).at(-1)?.payload.reply_markup, cardKeyboard(idea));
     } finally {
       test.close();
     }
@@ -72,9 +78,9 @@ describe('пошаговый ввод идеи (/add)', () => {
       const edit = test.api.lastCall('editMessageText');
       assert.ok(edit, 'ожидалось редактирование сообщения с кнопкой «Пропустить»');
       assert.equal(edit.payload.message_id, 77);
-      assert.equal(edit.payload.text, formatCard(ideas[0]));
+      assert.equal(messageText(edit.payload), cardText(ideas[0]));
       assert.deepEqual(edit.payload.reply_markup, cardKeyboard(ideas[0]));
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }

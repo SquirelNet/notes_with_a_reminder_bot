@@ -90,6 +90,12 @@ export const EMPTY_LIST_TEXT = 'Идей пока нет. Добавьте пе�
 
 export const IDEA_NOT_FOUND_TEXT = 'Идея не найдена.';
 
+export const EDIT_NO_MARKER_TEXT =
+  'Ничего не изменено: в сообщении нет пометки вроде «#1 заголовок:». Нажмите ✏️ в карточке ещё раз и не стирайте её.';
+
+export const EDIT_EMPTY_TEXT =
+  'Ничего не изменено: после пометки нет текста. Нажмите ✏️ в карточке ещё раз.';
+
 export const UNKNOWN_INPUT_TEXT =
   'Не понял ввод. Доступные команды: /add, /list, /help, /cancel.';
 

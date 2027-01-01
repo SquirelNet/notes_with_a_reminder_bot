@@ -6,12 +6,13 @@ import { parseReminderDelay } from '../domain/reminder.ts';
 import { isStatusCode, statusLabel } from '../domain/status.ts';
 import type { AccessService } from '../services/access.ts';
 import { ADD_DESCRIPTION_MAX_LENGTH, ADD_TITLE_MAX_LENGTH, AddFlow } from './add-flow.ts';
+import { type EditMessage, parseEditMessage } from './edit-message.ts';
 import type { ReminderFlow } from './reminder-flow.ts';
 import * as texts from './texts.ts';
 import {
   ADD_SKIP_CALLBACK,
   cardKeyboard,
-  formatCard,
+  cardMessage,
   formatReminderTime,
   listMessages,
   skipKeyboard,
@@ -64,20 +65,46 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
    * а если редактирование невозможно или не требуется — отправляет новым сообщением.
    */
   async function showCard(ctx: Context, idea: Idea): Promise<void> {
-    const reminder = reminders.getForIdea(idea.id, idea.ownerId);
-    const text = formatCard(idea, reminder);
-    const options = { reply_markup: cardKeyboard(idea, reminder) };
+    const card = cardMessage(idea, {
+      reminder: reminders.getForIdea(idea.id, idea.ownerId),
+      canEdit: access.levelOf(senderId(ctx)) === 'full',
+    });
+    const options = { reply_markup: cardKeyboard(idea) };
 
     if (ctx.callbackQuery?.message !== undefined) {
       try {
-        await ctx.editMessageText(text, options);
+        await ctx.editMessageText(card, options);
         return;
       } catch (error) {
         if (isMessageNotModifiedError(error)) return;
       }
     }
 
-    await ctx.reply(text, options);
+    await ctx.replyWithRichMessage(card, options);
+  }
+
+  /** Правка из сообщения с пометкой ✏️. Удачная правка прекращает незаконченный ввод. */
+  async function handleEdit(ctx: Context, userId: number, edit: EditMessage): Promise<void> {
+    if (edit.kind === 'no-marker') {
+      await ctx.reply(texts.EDIT_NO_MARKER_TEXT);
+      return;
+    }
+
+    const maxLength = edit.field === 'title' ? ADD_TITLE_MAX_LENGTH : ADD_DESCRIPTION_MAX_LENGTH;
+    const value = truncateText(edit.value, maxLength);
+    if (value === '') {
+      await ctx.reply(texts.EDIT_EMPTY_TEXT);
+      return;
+    }
+
+    const idea = ideas.updateText(edit.ideaId, userId, edit.field, value);
+    if (idea === null) {
+      await ctx.reply(texts.IDEA_NOT_FOUND_TEXT);
+      return;
+    }
+    addFlow.clear(userId);
+    reminderFlow.clear(userId);
+    await showCard(ctx, idea);
   }
 
   async function saveIdea(
@@ -152,6 +179,14 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
       return;
     }
 
+    // Раньше незаконченного ввода: пометка однозначно говорит, чего хочет человек.
+    // У бота username есть всегда, хотя тип grammY допускает его отсутствие.
+    const edit = parseEditMessage(rawText, ctx.me.username ?? '');
+    if (edit !== null) {
+      await handleEdit(ctx, userId, edit);
+      return;
+    }
+
     const reminderState = reminderFlow.get(userId);
     if (reminderState !== undefined) {
       const minutes = parseReminderDelay(rawText);
@@ -171,9 +206,7 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
       const reminder = reminders.setForIdea(idea.id, userId, remindAt.toISOString());
       reminderFlow.clear(userId);
       await ctx.reply(texts.reminderSetText(formatReminderTime(reminder.remindAt)));
-      await ctx.reply(formatCard(idea, reminder), {
-        reply_markup: cardKeyboard(idea, reminder),
-      });
+      await showCard(ctx, idea);
       return;
     }
 
