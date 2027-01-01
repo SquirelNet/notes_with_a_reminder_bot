@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { EMPTY_LIST_TEXT } from '../src/bot/texts.ts';
-import { LIST_MAX_HTML_BYTES, LIST_MAX_TEXT_LENGTH, formatCard } from '../src/bot/views.ts';
+import {
+  LIST_MAX_HTML_BYTES,
+  LIST_MAX_ITEMS,
+  LIST_MAX_TEXT_LENGTH,
+  formatCard,
+} from '../src/bot/views.ts';
 import {
   clickButton,
   createTestBot,
@@ -29,6 +34,11 @@ async function requestList(test: TestBot): Promise<string[]> {
   return sentLists(test.api);
 }
 
+/** Длина видимого текста сообщения: разметка без тегов. */
+function textLength(html: string): number {
+  return html.replace(/<[^>]+>/g, '').length;
+}
+
 describe('Просмотр списка идей', () => {
   it('Список с идеями', () =>
     withBot(async (test) => {
@@ -39,8 +49,8 @@ describe('Просмотр списка идей', () => {
 
       const link = '<tg-button type="callback_data" style="link"';
       assert.deepEqual(lists, [
-        `<p>Ваши идеи (2)</p><p>1. 🆕 ${link} data="open:${second.id}">Вторая</tg-button>` +
-          `<br>2. 🆕 ${link} data="open:${first.id}">Первая</tg-button></p>`,
+        `<p>Ваши идеи (2)</p><ol start="1"><li>🆕 ${link} data="open:${second.id}">Вторая</tg-button></li>` +
+          `<li>🆕 ${link} data="open:${first.id}">Первая</tg-button></li></ol>`,
       ]);
       const payload = test.api.lastCall('sendRichMessage')?.payload;
       assert.equal(payload?.reply_markup, undefined);
@@ -108,7 +118,7 @@ describe('Просмотр списка идей', () => {
 
   it('Длинный список делится на сообщения', () =>
     withBot(async (test) => {
-      // Кириллица по 200 символов упирается в размер разметки, короткая латиница — тоже.
+      // Обе группы вместе проходят и предел разметки, и предел числа пунктов.
       for (let index = 1; index <= 400; index += 1) test.ideas.create(1, { title: 'о'.repeat(200) });
       for (let index = 1; index <= 400; index += 1) test.ideas.create(1, { title: 'a' });
 
@@ -117,14 +127,39 @@ describe('Просмотр списка идей', () => {
       assert.ok(lists.length > 1);
       assert.ok(lists[0].startsWith('<p>Ваши идеи (800)</p>'));
       assert.ok(lists.slice(1).every((html) => !html.includes('Ваши идеи')));
+      let expectedStart = 1;
       for (const html of lists) {
         assert.ok(Buffer.byteLength(html) <= LIST_MAX_HTML_BYTES);
-        assert.ok(html.replace(/<br>/g, '\n').replace(/<[^>]+>/g, '').length <= LIST_MAX_TEXT_LENGTH);
+        assert.ok(textLength(html) <= LIST_MAX_TEXT_LENGTH);
+        assert.ok(listItems(html).length <= LIST_MAX_ITEMS);
+        assert.ok(html.includes(`<ol start="${expectedStart}">`), `нумерация с ${expectedStart}`);
+        expectedStart += listItems(html).length;
       }
       const data = lists.flatMap((html) => listItems(html).map((item) => item.data));
       assert.equal(new Set(data).size, 800);
       assert.equal(data.length, 800);
-      const numbers = lists.flatMap((html) => [...html.matchAll(/(\d+)\. 🆕/g)].map((match) => Number(match[1])));
-      assert.deepEqual(numbers, Array.from({ length: 800 }, (_, index) => index + 1));
+    }));
+
+  it('часть списка ограничена числом символов', () =>
+    withBot(async (test) => {
+      for (let index = 1; index <= 200; index += 1) test.ideas.create(1, { title: 'w'.repeat(200) });
+
+      const [first, ...rest] = await requestList(test);
+
+      assert.ok(rest.length > 0);
+      assert.ok(textLength(first) <= LIST_MAX_TEXT_LENGTH);
+      assert.ok(textLength(first) > LIST_MAX_TEXT_LENGTH - 210, 'часть заполнена до предела символов');
+    }));
+
+  it('часть списка ограничена числом идей', () =>
+    withBot(async (test) => {
+      for (let index = 1; index <= LIST_MAX_ITEMS + 1; index += 1) test.ideas.create(1, { title: 'a' });
+
+      const lists = await requestList(test);
+
+      assert.deepEqual(
+        lists.map((html) => listItems(html).length),
+        [LIST_MAX_ITEMS, 1],
+      );
     }));
 });

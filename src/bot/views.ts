@@ -12,11 +12,12 @@ export interface InlineKeyboardMarkup {
 }
 
 /**
- * Пределы одной части списка. Telegram принимает до 65 536 байт разметки
- * и 32 768 символов текста, здесь взято с запасом.
+ * Пределы одной части списка. Telegram принимает до 65 536 байт разметки,
+ * 32 768 символов текста и 500 блоков (498 пунктов с заголовком), здесь взято с запасом.
  */
 export const LIST_MAX_HTML_BYTES = 60_000;
 export const LIST_MAX_TEXT_LENGTH = 30_000;
+export const LIST_MAX_ITEMS = 450;
 export const TITLE_BUTTON_MAX_LENGTH = 40;
 export const ADD_SKIP_CALLBACK = 'add:skip';
 export const REMIND_BUTTON_TEXT = '⏰ Напомнить';
@@ -114,46 +115,54 @@ function escapeHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-/** Строка списка: номер, метка статуса и название — кнопка в виде ссылки. */
-function listLine(idea: Idea, number: number): { html: string; textLength: number } {
-  const prefix = `${number}. ${getStatus(idea.status).emoji} `;
+/** Пункт списка: метка статуса и название — кнопка в виде ссылки. Номер рисует Telegram. */
+function listItem(idea: Idea): { html: string; textLength: number } {
+  const marker = `${getStatus(idea.status).emoji} `;
   const title = idea.title.replace(/\s+/g, ' ').trim();
   const button = `<tg-button type="callback_data" style="link" data="${openIdeaCallback(idea.id)}">${escapeHtml(title)}</tg-button>`;
-  return { html: `${prefix}${button}`, textLength: prefix.length + title.length };
+  return { html: `<li>${marker}${button}</li>`, textLength: marker.length + title.length };
 }
 
 /**
- * Разметка списка идей для Rich Message. Если всё не помещается в одно сообщение,
- * список делится по строкам: заголовок только в первом, нумерация сквозная.
+ * Разметка списка идей для Rich Message: нумерованный список, в котором перенос названия
+ * встаёт под названием. Если всё не помещается в одно сообщение, список делится по пунктам:
+ * заголовок только в первом, нумерация сквозная.
  */
 export function listMessages(ideas: readonly Idea[]): string[] {
   const heading = listMessageText(ideas.length);
-  const parts: string[][] = [[]];
-  let bytes = Buffer.byteLength(heading);
+  const wrap = (items: readonly string[], start: number): string => {
+    const title = start === 1 ? `<p>${heading}</p>` : '';
+    return `${title}<ol start="${start}">${items.join('')}</ol>`;
+  };
+
+  const messages: string[] = [];
+  let items: string[] = [];
+  let start = 1;
+  let bytes = Buffer.byteLength(wrap([], start));
   let length = heading.length;
 
   ideas.forEach((idea, index) => {
-    const line = listLine(idea, index + 1);
-    const lineBytes = Buffer.byteLength(line.html) + '<br>'.length;
-    const lineLength = line.textLength + 1;
+    const item = listItem(idea);
+    const itemBytes = Buffer.byteLength(item.html);
     const overflow =
-      bytes + lineBytes > LIST_MAX_HTML_BYTES || length + lineLength > LIST_MAX_TEXT_LENGTH;
-    if (overflow && parts[parts.length - 1].length > 0) {
-      parts.push([]);
-      bytes = 0;
+      items.length === LIST_MAX_ITEMS ||
+      bytes + itemBytes > LIST_MAX_HTML_BYTES ||
+      length + item.textLength > LIST_MAX_TEXT_LENGTH;
+    if (overflow && items.length > 0) {
+      messages.push(wrap(items, start));
+      items = [];
+      start = index + 1;
+      bytes = Buffer.byteLength(wrap([], start));
       length = 0;
     }
-    parts[parts.length - 1].push(line.html);
-    bytes += lineBytes;
-    length += lineLength;
+    items.push(item.html);
+    bytes += itemBytes;
+    length += item.textLength;
   });
+  messages.push(wrap(items, start));
 
-  return parts.map((lines, index) => {
-    const title = index === 0 ? `<p>${heading}</p>` : '';
-    return `${title}<p>${lines.join('<br>')}</p>`;
-  });
+  return messages;
 }
-
 export function skipKeyboard(): InlineKeyboardMarkup {
   return {
     inline_keyboard: [[{ text: 'Пропустить', callback_data: ADD_SKIP_CALLBACK }]],

@@ -106,7 +106,7 @@ describe('интеграционный сценарий альфы', () => {
         second.api.clear();
         await sendMessage(second.bot, 1, '/list');
         const [restartedList] = sentLists(second.api);
-        assert.ok(restartedList.includes('2. ✅ '));
+        assert.ok(restartedList.includes('<li>✅ '));
         assert.deepEqual(listItems(restartedList), [
           { data: `open:${withoutDescription.id}`, title: 'Идея без описания' },
           { data: `open:${withDescription.id}`, title: 'Идея с описанием' },
