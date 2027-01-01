@@ -97,13 +97,13 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
       return;
     }
 
-    addFlow.clear(userId);
-    reminderFlow.clear(userId);
     const idea = ideas.updateText(edit.ideaId, userId, edit.field, value);
     if (idea === null) {
       await ctx.reply(texts.IDEA_NOT_FOUND_TEXT);
       return;
     }
+    addFlow.clear(userId);
+    reminderFlow.clear(userId);
     await showCard(ctx, idea);
   }
 

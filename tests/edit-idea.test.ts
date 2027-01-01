@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import type { InputRichMessage } from 'grammy/types';
+
 import * as texts from '../src/bot/texts.ts';
 import { cardKeyboard, cardMessage } from '../src/bot/views.ts';
 import type { Idea } from '../src/db/ideas.ts';
@@ -11,11 +13,27 @@ import {
   DEFAULT_ADMIN_ID,
   lastSent,
   lastSentText,
+  messageText,
   sendMessage,
   type TestBot,
 } from './helpers.ts';
 
 const BOT = '@idea_test_bot';
+
+/** Тексты, которые кнопки ✏️ карточки вставят в поле ввода: заголовок, затем описание. */
+function pencilQueries(card: InputRichMessage): string[] {
+  return (card.blocks ?? []).flatMap((block) => {
+    if (block.type !== 'paragraph' || !Array.isArray(block.text)) return [];
+    return block.text.flatMap((part) =>
+      typeof part === 'object' &&
+      'type' in part &&
+      part.type === 'button' &&
+      'switch_inline_query_current_chat' in part.button
+        ? [part.button.switch_inline_query_current_chat]
+        : [],
+    );
+  });
+}
 
 describe('редактирование заголовка и описания', () => {
   let test: TestBot;
@@ -62,7 +80,12 @@ describe('редактирование заголовка и описания', 
   it('Добавление описания', async () => {
     const empty = test.ideas.create(1, { title: 'Без подробностей' });
 
-    await edit(`${BOT} #${empty.id} описание: Появилось`);
+    await clickButton(test.bot, 1, `open:${empty.id}`);
+    const card = test.api.lastCall('editMessageText')?.payload.rich_message as InputRichMessage;
+    const [, descriptionQuery] = pencilQueries(card);
+
+    // Так же, как клиент: имя бота, вставленный кнопкой текст и дописанное человеком.
+    await edit(`${BOT} ${descriptionQuery}Появилось`);
 
     assert.equal(test.ideas.getByIdForOwner(empty.id, 1)?.description, 'Появилось');
   });
@@ -106,6 +129,17 @@ describe('редактирование заголовка и описания', 
     }
 
     assert.deepEqual(test.ideas.getByIdForOwner(foreign.id, 2), foreign);
+
+    // Неудачная правка не трогает незаконченный ввод.
+    await edit('/add');
+    await edit(`${BOT} #${foreign.id} заголовок: Моя`);
+    await edit('Новая идея');
+    assert.equal(lastSentText(test.api), texts.addDescriptionPrompt('Новая идея'));
+
+    await clickButton(test.bot, 1, `remind:${idea.id}`);
+    await edit(`${BOT} #999 заголовок: Моя`);
+    await edit('30м');
+    assert.ok(test.reminders.getForIdea(idea.id, 1));
   });
 
   it('Правка во время другого ввода', async () => {
@@ -135,13 +169,14 @@ describe('редактирование заголовка и описания', 
   });
 
   it('Карточка при ограниченном доступе', async () => {
+    const empty = test.ideas.create(1, { title: 'Без подробностей' });
     test.accessRepo.setAccess(1, 'restricted', DEFAULT_ADMIN_ID);
 
-    await clickButton(test.bot, 1, `open:${idea.id}`);
+    await clickButton(test.bot, 1, `open:${empty.id}`);
 
-    assert.deepEqual(
-      test.api.lastCall('editMessageText')?.payload.rich_message,
-      cardMessage(idea, { canEdit: false }),
-    );
+    const payload = test.api.lastCall('editMessageText')?.payload;
+    assert.ok(payload);
+    assert.deepEqual(pencilQueries(payload.rich_message as InputRichMessage), []);
+    assert.equal(messageText(payload), `#${empty.id} · 🆕 Новая\nБез подробностей`);
   });
 });
