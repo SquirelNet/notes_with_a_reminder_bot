@@ -11,24 +11,17 @@ import {
   WELCOME_TEXT,
   addDescriptionPrompt,
 } from '../src/bot/texts.ts';
-import {
-  formatCard,
-  listKeyboard,
-  type InlineKeyboardMarkup,
-} from '../src/bot/views.ts';
+import { formatCard } from '../src/bot/views.ts';
 import {
   clickButton,
   createTestBot,
   lastCallbackAnswer,
   lastEditedText,
   lastSentText,
+  listItems,
   sendMessage,
+  sentLists,
 } from './helpers.ts';
-
-function keyboardButtons(payload: Record<string, unknown>) {
-  const keyboard = payload.reply_markup as InlineKeyboardMarkup;
-  return keyboard.inline_keyboard.map((row) => row[0]);
-}
 
 describe('интеграционный сценарий альфы', () => {
   it('проходит /start → /add → /list → карточка → статус и переживает перезапуск', async () => {
@@ -72,18 +65,12 @@ describe('интеграционный сценарий альфы', () => {
       // /list показывает обе идеи от новых к старым
       first.api.clear();
       await sendMessage(first.bot, 1, '/list');
-      assert.equal(lastSentText(first.api), 'Ваши идеи (2)');
-      const listPayload = first.api.lastCall('sendMessage')?.payload ?? {};
-      assert.deepEqual(listPayload.reply_markup, listKeyboard(first.ideas.listByOwner(1)));
-      const listButtons = keyboardButtons(listPayload);
-      assert.deepEqual(
-        listButtons.map((button) => button.callback_data),
-        [`open:${withoutDescription.id}`, `open:${withDescription.id}`],
-      );
-      assert.deepEqual(
-        listButtons.map((button) => button.text),
-        ['🆕 Идея без описания', '🆕 Идея с описанием'],
-      );
+      const [firstList] = sentLists(first.api);
+      assert.ok(firstList.startsWith('<p>Ваши идеи (2)</p>'));
+      assert.deepEqual(listItems(firstList), [
+        { data: `open:${withoutDescription.id}`, title: 'Идея без описания' },
+        { data: `open:${withDescription.id}`, title: 'Идея с описанием' },
+      ]);
 
       // Карточка из списка
       first.api.clear();
@@ -118,19 +105,12 @@ describe('интеграционный сценарий альфы', () => {
 
         second.api.clear();
         await sendMessage(second.bot, 1, '/list');
-        assert.equal(lastSentText(second.api), 'Ваши идеи (2)');
-
-        const restartedButtons = keyboardButtons(
-          second.api.lastCall('sendMessage')?.payload ?? {},
-        );
-        assert.deepEqual(
-          restartedButtons.map((button) => button.text),
-          ['🆕 Идея без описания', '✅ Идея с описанием'],
-        );
-        assert.deepEqual(
-          restartedButtons.map((button) => button.callback_data),
-          [`open:${withoutDescription.id}`, `open:${withDescription.id}`],
-        );
+        const [restartedList] = sentLists(second.api);
+        assert.ok(restartedList.includes('2. ✅ '));
+        assert.deepEqual(listItems(restartedList), [
+          { data: `open:${withoutDescription.id}`, title: 'Идея без описания' },
+          { data: `open:${withDescription.id}`, title: 'Идея с описанием' },
+        ]);
 
         second.api.clear();
         await clickButton(second.bot, 1, `open:${withDescription.id}`, { messageId: 901 });

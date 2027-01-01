@@ -232,6 +232,19 @@ export function lastSentText(api: ApiStub): string {
   return String(last.payload.text);
 }
 
+/** Разметка сообщений со списком идей, по порядку отправки. */
+export function sentLists(api: ApiStub): string[] {
+  return api
+    .callsOf('sendRichMessage')
+    .map((call) => String((call.payload.rich_message as { html?: string }).html));
+}
+
+/** Нажимаемые названия из разметки списка. */
+export function listItems(html: string): { data: string; title: string }[] {
+  const button = /<tg-button type="callback_data" style="link" data="([^"]+)">([^<]*)<\/tg-button>/g;
+  return [...html.matchAll(button)].map(([, data, title]) => ({ data, title }));
+}
+
 /** Тексты, отправленные в конкретный чат. */
 export function textsTo(api: ApiStub, chatId: number): string[] {
   return api

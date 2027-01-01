@@ -30,6 +30,7 @@ import {
   lastSentText,
   sendMessage,
   sentTexts,
+  sentLists,
 } from './helpers.ts';
 
 const START_ISO = '2026-03-01T10:00:00.000Z';
@@ -257,7 +258,7 @@ describe('отмена и сброс ввода срока', () => {
       test.api.clear();
 
       await sendMessage(test.bot, 1, '/list');
-      assert.ok(lastSentText(test.api).startsWith('Ваши идеи (1)'));
+      assert.ok(sentLists(test.api)[0]?.startsWith('<p>Ваши идеи (1)</p>'));
 
       test.api.clear();
       await sendMessage(test.bot, 1, '30м');

@@ -67,7 +67,8 @@ export class IdeaRepository {
     return created;
   }
 
-  listByOwner(ownerId: number, limit = 20): Idea[] {
+  /** Идеи владельца от новых к старым. Без `limit` возвращает все (`LIMIT -1` в SQLite). */
+  listByOwner(ownerId: number, limit = -1): Idea[] {
     const rows = this.db
       .prepare(
         `SELECT ${SELECT_COLUMNS} FROM ideas

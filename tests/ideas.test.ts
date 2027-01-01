@@ -80,7 +80,7 @@ describe('IdeaRepository', () => {
     }
   });
 
-  it('ограничивает список 20 идеями по умолчанию и поддерживает явный лимит', () => {
+  it('по умолчанию возвращает все идеи и поддерживает явный лимит', () => {
     const { db, repo, advance } = createTestContext();
     try {
       for (let i = 1; i <= 25; i += 1) {
@@ -89,9 +89,9 @@ describe('IdeaRepository', () => {
       }
 
       const defaultList = repo.listByOwner(1);
-      assert.equal(defaultList.length, 20);
+      assert.equal(defaultList.length, 25);
       assert.equal(defaultList[0].title, 'Идея 25');
-      assert.equal(defaultList[19].title, 'Идея 6');
+      assert.equal(defaultList[24].title, 'Идея 1');
 
       const limited = repo.listByOwner(1, 5);
       assert.deepEqual(
