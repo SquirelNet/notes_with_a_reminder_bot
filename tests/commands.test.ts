@@ -16,7 +16,7 @@ import { createTestBot, lastSentText, sendMessage } from './helpers.ts';
 
 describe('команды /start и /help', () => {
   it('/start приветствует и перечисляет команды', async () => {
-    const test = createTestBot({ allowedUserIds: [1, 2] });
+    const test = createTestBot({ users: [1, 2] });
     try {
       await sendMessage(test.bot, 1, '/start');
 
@@ -32,7 +32,7 @@ describe('команды /start и /help', () => {
   });
 
   it('/help показывает справку со списком команд', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       await sendMessage(test.bot, 1, '/help');
 
@@ -48,7 +48,7 @@ describe('команды /start и /help', () => {
 
 describe('команда /list', () => {
   it('без идей сообщает об этом и подсказывает /add', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       await sendMessage(test.bot, 1, '/list');
 
@@ -61,7 +61,7 @@ describe('команда /list', () => {
   });
 
   it('показывает идеи кнопками со статусами от новых к старым', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const first = test.ideas.create(1, { title: 'Первая' });
       const second = test.ideas.create(1, { title: 'Вторая' });
@@ -90,7 +90,7 @@ describe('команда /list', () => {
   });
 
   it('ограничивает список 20 самыми новыми идеями', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       for (let index = 1; index <= 25; index += 1) {
         test.ideas.create(1, { title: `Идея ${index}` });
@@ -111,7 +111,7 @@ describe('команда /list', () => {
   });
 
   it('показывает только идеи текущего пользователя', async () => {
-    const test = createTestBot({ allowedUserIds: [1, 2] });
+    const test = createTestBot({ users: [1, 2] });
     try {
       test.ideas.create(2, { title: 'Чужая идея' });
 
@@ -132,7 +132,7 @@ describe('команда /list', () => {
 
 describe('fallback для неизвестного ввода', () => {
   it('текст вне диалога отвечает подсказкой и не создаёт идею', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       await sendMessage(test.bot, 1, 'придумать бы что-нибудь');
 
@@ -147,7 +147,7 @@ describe('fallback для неизвестного ввода', () => {
   });
 
   it('неизвестная команда отвечает подсказкой и не создаёт идею', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       await sendMessage(test.bot, 1, '/unknown');
       assert.equal(lastSentText(test.api), UNKNOWN_INPUT_TEXT);

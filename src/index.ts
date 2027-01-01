@@ -27,7 +27,8 @@ async function main(): Promise<void> {
   const reminders = new ReminderRepository(db);
   const bot = createBot({
     botToken: config.botToken,
-    allowedUserIds: config.allowedUserIds,
+    adminUserId: config.adminUserId,
+    accessRequestCooldownMinutes: config.accessRequestCooldownMinutes,
     ideas: new IdeaRepository(db),
     accessRepo: new AccessRepository(db),
     reminders,

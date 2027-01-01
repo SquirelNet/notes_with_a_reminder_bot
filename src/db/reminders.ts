@@ -87,7 +87,8 @@ export class ReminderRepository {
   }
 
   /**
-   * Возвращает напоминания со сроком не позже nowIso вместе с их идеями.
+   * Возвращает напоминания пользователей со сроком не позже nowIso вместе с их идеями.
+   * Напоминания тех, у кого нет полного доступа, не выбираются и остаются в базе.
    * Сравнение строк корректно, потому что remind_at хранится в UTC ISO-формате.
    */
   listDue(nowIso: string): DueReminder[] {
@@ -103,6 +104,7 @@ export class ReminderRepository {
                 i.updated_at AS i_updated_at
          FROM reminders r
          JOIN ideas i ON i.id = r.idea_id
+         JOIN allowed_users u ON u.telegram_id = r.owner_id AND u.access = 'full'
          WHERE r.remind_at <= ?
          ORDER BY r.remind_at ASC, r.id ASC`,
       )

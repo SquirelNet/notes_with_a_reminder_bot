@@ -19,7 +19,7 @@ const START_ISO = '2026-03-01T10:00:00.000Z';
 function setup(initialIso = START_ISO) {
   let current = new Date(initialIso);
   const now = () => new Date(current);
-  const test = createTestBot({ allowedUserIds: [1, 2], now });
+  const test = createTestBot({ users: [1, 2], now });
   return { test, now };
 }
 
@@ -58,7 +58,7 @@ describe('sendDueReminders', () => {
     }
   });
 
-  it('в срок отправляет карточку с актуальным статусом и кнопками и удаляет напоминание', async () => {
+  it('Срабатывание напоминания', async () => {
     const { test } = setup();
     try {
       const idea = test.ideas.create(1, { title: 'Идея', description: 'Описание' });
@@ -98,7 +98,7 @@ describe('sendDueReminders', () => {
     }
   });
 
-  it('доставляет напоминание один раз: повторная проверка ничего не шлёт', async () => {
+  it('Одноразовость напоминания', async () => {
     const { test } = setup();
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
@@ -121,6 +121,68 @@ describe('sendDueReminders', () => {
       );
       assert.deepEqual(second, { sent: 0, failed: 0 });
       assert.equal(test.api.callsOf('sendMessage').length, 0);
+    } finally {
+      test.close();
+    }
+  });
+
+  it('Смена статуса не отменяет напоминание', async () => {
+    const { test } = setup();
+    try {
+      const idea = test.ideas.create(1, { title: 'Идея' });
+      test.reminders.setForIdea(idea.id, 1, '2026-03-01T12:00:00.000Z');
+      test.ideas.updateStatus(idea.id, 1, 'done');
+
+      const result = await sendDueReminders(
+        test.bot,
+        test.reminders,
+        new Date('2026-03-01T12:00:00.000Z'),
+      );
+
+      assert.deepEqual(result, { sent: 1, failed: 0 });
+      assert.ok(String(test.api.lastCall('sendMessage')?.payload.text).includes('Реализована'));
+    } finally {
+      test.close();
+    }
+  });
+
+  it('Владелец идеи без доступа', async () => {
+    const { test } = setup();
+    try {
+      const idea = test.ideas.create(3, { title: 'Идея без доступа' });
+      test.reminders.setForIdea(idea.id, 3, '2026-03-01T12:00:00.000Z');
+
+      const result = await sendDueReminders(
+        test.bot,
+        test.reminders,
+        new Date('2026-03-01T12:00:00.000Z'),
+      );
+
+      assert.deepEqual(result, { sent: 0, failed: 0 });
+      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.ok(test.reminders.getForIdea(idea.id, 3));
+    } finally {
+      test.close();
+    }
+  });
+
+  it('Доступ вернулся после срока', async () => {
+    const { test } = setup();
+    try {
+      const idea = test.ideas.create(3, { title: 'Идея' });
+      test.reminders.setForIdea(idea.id, 3, '2026-03-01T12:00:00.000Z');
+      await sendDueReminders(test.bot, test.reminders, new Date('2026-03-01T12:00:00.000Z'));
+
+      test.accessRepo.addUser(3);
+      const result = await sendDueReminders(
+        test.bot,
+        test.reminders,
+        new Date('2026-03-01T15:00:00.000Z'),
+      );
+
+      assert.deepEqual(result, { sent: 1, failed: 0 });
+      assert.equal(test.api.lastCall('sendMessage')?.payload.chat_id, 3);
+      assert.equal(test.reminders.getForIdea(idea.id, 3), null);
     } finally {
       test.close();
     }

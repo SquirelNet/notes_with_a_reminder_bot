@@ -39,7 +39,7 @@ describe('тексты бота', () => {
 
   it('отказ в доступе вежливо сообщает об ограничении', () => {
     assert.match(ACCESS_DENIED_TEXT, /доступ/i);
-    assert.match(ACCESS_DENIED_TEXT, /ограничен/i);
+    assert.match(ACCESS_DENIED_TEXT, /\/start/);
   });
 
   it('пустой список подсказывает команду /add', () => {

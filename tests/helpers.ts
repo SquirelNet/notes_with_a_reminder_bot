@@ -5,12 +5,14 @@ import type { BotFullInfo, CallbackQuery, Message, Update, User } from 'grammy/t
 import type { DatabaseSync } from 'node:sqlite';
 
 import { createBot } from '../src/bot/index.ts';
+import type { InlineKeyboardButton, InlineKeyboardMarkup } from '../src/bot/views.ts';
 import { AccessRepository } from '../src/db/access.ts';
 import { openDatabase } from '../src/db/connection.ts';
 import { IdeaRepository } from '../src/db/ideas.ts';
 import { ReminderRepository } from '../src/db/reminders.ts';
 
 export const TEST_BOT_TOKEN = '123456:TEST-token';
+export const DEFAULT_ADMIN_ID = 1000;
 
 export const TEST_BOT_INFO: BotFullInfo = {
   id: 999,
@@ -48,6 +50,9 @@ const botUser: User = {
 export interface MessageUpdateOptions {
   messageId?: number;
   chatId?: number;
+  chatType?: 'private' | 'group';
+  /** Имя и username отправителя. */
+  from?: Partial<User>;
 }
 
 export function messageUpdate(
@@ -58,10 +63,13 @@ export function messageUpdate(
   const message: Message & Update.NonChannel = {
     message_id: options.messageId ?? 1,
     date: Math.floor(Date.now() / 1000),
-    chat: { id: options.chatId ?? userId, type: 'private', first_name: 'Test' },
-    from: makeUser(userId),
+    chat:
+      options.chatType === 'group'
+        ? { id: options.chatId ?? -1, type: 'group', title: 'Test' }
+        : { id: options.chatId ?? userId, type: 'private', first_name: 'Test' },
+    from: { ...makeUser(userId), ...options.from },
     text,
-  };
+  } as Message & Update.NonChannel;
 
   const commandMatch = /^\/[A-Za-z0-9_]+(?:@\S+)?(?:\s|$)/.exec(text);
   if (commandMatch !== null) {
@@ -130,6 +138,10 @@ export interface ApiStub {
   calls: ApiCall[];
   setEditBehavior(behavior: EditMessageBehavior): void;
   setSendBehavior(behavior: SendMessageBehavior): void;
+  /** Отправка в этот чат завершается ошибкой, как если бы человек заблокировал бота. */
+  failSendTo(chatId: number): void;
+  /** Telegram отклоняет ответы на нажатия, как на слишком давние. */
+  failCallbackAnswers(): void;
   clear(): void;
   callsOf(method: string): ApiCall[];
   lastCall(method: string): ApiCall | undefined;
@@ -145,6 +157,8 @@ export function installApiStub(bot: Bot): ApiStub {
   const calls: ApiCall[] = [];
   let editBehavior: EditMessageBehavior = 'ok';
   let sendBehavior: SendMessageBehavior = 'ok';
+  const unreachable = new Set<unknown>();
+  let callbackAnswersFail = false;
 
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
@@ -159,7 +173,15 @@ export function installApiStub(bot: Bot): ApiStub {
         description: 'Bad Request: message to edit not found',
       } as never;
     }
-    if (method === 'sendMessage' && sendBehavior === 'fail') {
+    if (method === 'answerCallbackQuery' && callbackAnswersFail) {
+      return {
+        ok: false,
+        error_code: 400,
+        description: 'Bad Request: query is too old and response timeout expired',
+      } as never;
+    }
+    const chatId = (payload as { chat_id?: unknown }).chat_id;
+    if (method === 'sendMessage' && (sendBehavior === 'fail' || unreachable.has(chatId))) {
       return {
         ok: false,
         error_code: 403,
@@ -177,6 +199,12 @@ export function installApiStub(bot: Bot): ApiStub {
     },
     setSendBehavior(behavior) {
       sendBehavior = behavior;
+    },
+    failSendTo(chatId) {
+      unreachable.add(chatId);
+    },
+    failCallbackAnswers() {
+      callbackAnswersFail = true;
     },
     clear() {
       calls.length = 0;
@@ -204,6 +232,36 @@ export function lastSentText(api: ApiStub): string {
   return String(last.payload.text);
 }
 
+/** Тексты, отправленные в конкретный чат. */
+export function textsTo(api: ApiStub, chatId: number): string[] {
+  return api
+    .callsOf('sendMessage')
+    .filter((call) => call.payload.chat_id === chatId)
+    .map((call) => String(call.payload.text));
+}
+
+export function lastTextTo(api: ApiStub, chatId: number): string {
+  const last = textsTo(api, chatId).at(-1);
+  assert.ok(last !== undefined, `ожидалось сообщение в чат ${chatId}`);
+  return last;
+}
+
+export function buttonsOf(payload: Record<string, unknown> | undefined): InlineKeyboardButton[] {
+  const markup = payload?.reply_markup as InlineKeyboardMarkup | undefined;
+  return markup?.inline_keyboard.flat() ?? [];
+}
+
+/** Прячет ожидаемые ошибки доставки из вывода тестов. */
+export async function silenceErrors(run: () => Promise<void>): Promise<void> {
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await run();
+  } finally {
+    console.error = original;
+  }
+}
+
 export function lastEditedText(api: ApiStub): string {
   const calls = api.callsOf('editMessageText');
   const last = calls[calls.length - 1];
@@ -229,7 +287,11 @@ export interface TestBot {
 
 export interface CreateTestBotOptions {
   dbPath?: string;
-  allowedUserIds?: number[];
+  /** Главный администратор из настройки. */
+  adminUserId?: number;
+  /** Обычные пользователи, заранее записанные в базу. Без настроек это пользователь 1. */
+  users?: number[];
+  cooldownMinutes?: number;
   now?: () => Date;
 }
 
@@ -238,9 +300,13 @@ export function createTestBot(options: CreateTestBotOptions = {}): TestBot {
   const ideas = new IdeaRepository(db, options.now);
   const accessRepo = new AccessRepository(db, options.now);
   const reminders = new ReminderRepository(db, options.now);
+  const users = options.users ?? (options.adminUserId === undefined ? [1] : []);
+  for (const userId of users) accessRepo.addUser(userId);
   const bot = createBot({
     botToken: TEST_BOT_TOKEN,
-    allowedUserIds: options.allowedUserIds ?? [],
+    // По умолчанию вне номеров, которыми пользуются тесты обычных команд.
+    adminUserId: options.adminUserId ?? DEFAULT_ADMIN_ID,
+    accessRequestCooldownMinutes: options.cooldownMinutes ?? 5,
     ideas,
     accessRepo,
     reminders,

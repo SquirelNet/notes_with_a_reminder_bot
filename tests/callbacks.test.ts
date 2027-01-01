@@ -26,7 +26,7 @@ function callbackButtons(payload: Record<string, unknown>): string[] {
 
 describe('callback open:<id>', () => {
   it('открывает карточку своей идеи, редактируя сообщение', async () => {
-    const test = createTestBot({ allowedUserIds: [1, 2] });
+    const test = createTestBot({ users: [1, 2] });
     try {
       const idea = test.ideas.create(1, { title: 'Моя идея', description: 'Описание идеи' });
       test.api.clear();
@@ -48,7 +48,7 @@ describe('callback open:<id>', () => {
   });
 
   it('не показывает чужую идею и сообщает, что она не найдена', async () => {
-    const test = createTestBot({ allowedUserIds: [1, 2] });
+    const test = createTestBot({ users: [1, 2] });
     try {
       const foreign = test.ideas.create(2, { title: 'Чужая идея' });
       test.api.clear();
@@ -66,7 +66,7 @@ describe('callback open:<id>', () => {
   });
 
   it('не показывает несуществующую идею или идею с некорректным id', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       for (const data of ['open:99999', 'open:abc', 'open:', 'open:-1']) {
         test.api.clear();
@@ -85,7 +85,7 @@ describe('callback open:<id>', () => {
 
 describe('callback status:<id>:<code>', () => {
   it('меняет статус, обновляет карточку и отвечает на нажатие', async () => {
-    const test = createTestBot({ allowedUserIds: [1, 2] });
+    const test = createTestBot({ users: [1, 2] });
     try {
       const idea = test.ideas.create(1, { title: 'Моя идея', description: 'Описание' });
       test.api.clear();
@@ -114,7 +114,7 @@ describe('callback status:<id>:<code>', () => {
   });
 
   it('завершает идею и позволяет вернуть её в работу из «реализована» и «заброшена»', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
 
@@ -140,7 +140,7 @@ describe('callback status:<id>:<code>', () => {
   });
 
   it('поддерживает все пять статусов', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
       for (const status of ['deferred', 'in_progress', 'done', 'dropped', 'new'] as const) {
@@ -155,7 +155,7 @@ describe('callback status:<id>:<code>', () => {
   });
 
   it('не даёт сменить статус чужой или несуществующей идеи', async () => {
-    const test = createTestBot({ allowedUserIds: [1, 2] });
+    const test = createTestBot({ users: [1, 2] });
     try {
       const foreign = test.ideas.create(2, { title: 'Чужая идея' });
       test.api.clear();
@@ -181,7 +181,7 @@ describe('callback status:<id>:<code>', () => {
   });
 
   it('отклоняет неизвестный код статуса, не меняя идею', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
       test.api.clear();
@@ -199,7 +199,7 @@ describe('callback status:<id>:<code>', () => {
 
 describe('ошибки редактирования и неизвестные действия', () => {
   it('игнорирует ошибку «message is not modified» и не шлёт дубль карточки', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
       test.api.setEditBehavior('not-modified');
@@ -216,7 +216,7 @@ describe('ошибки редактирования и неизвестные д
   });
 
   it('если сообщение нельзя отредактировать, отправляет карточку новым сообщением', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея', description: 'Описание' });
       test.api.setEditBehavior('unavailable');
@@ -237,7 +237,7 @@ describe('ошибки редактирования и неизвестные д
   });
 
   it('при ошибке редактирования после смены статуса отправляет обновлённую карточку', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       const idea = test.ideas.create(1, { title: 'Идея' });
       test.api.setEditBehavior('unavailable');
@@ -258,7 +258,7 @@ describe('ошибки редактирования и неизвестные д
   });
 
   it('отвечает на неизвестное действие по кнопке', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       await clickButton(test.bot, 1, 'something-else');
 
@@ -271,7 +271,7 @@ describe('ошибки редактирования и неизвестные д
   });
 
   it('добавляет ответ на add:skip без активного ввода', async () => {
-    const test = createTestBot({ allowedUserIds: [1] });
+    const test = createTestBot({ users: [1] });
     try {
       await clickButton(test.bot, 1, 'add:skip');
 

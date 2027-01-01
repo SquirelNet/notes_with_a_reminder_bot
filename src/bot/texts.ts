@@ -5,7 +5,86 @@ export const WELCOME_TEXT = `Привет! Я бот для идей, котор
 
 export const HELP_TEXT = `Я помогаю записывать идеи, чтобы не забыть их реализовать.\n\n${COMMANDS_HELP}`;
 
-export const ACCESS_DENIED_TEXT = 'Извините, доступ к боту ограничен.';
+/** Строка справки, которую видят только администраторы. */
+export const ADMIN_COMMAND_HELP = '/admin — управление доступом';
+
+export const ACCESS_DENIED_TEXT =
+  'У вас нет доступа к боту. Чтобы запросить его, отправьте /start.';
+
+/** Приходит при смене статуса и в ответ на запрещённое действие. */
+export const ACCESS_RESTRICTED_TEXT =
+  'Ваш доступ ограничен: можно только смотреть свои идеи. Запросить полный доступ: /start.';
+
+export const ACCESS_BLOCKED_TEXT = 'Ваш доступ заблокирован. Запросить его снова: /start.';
+
+export const REQUEST_SENT_TEXT = 'Запрос отправлен, дождитесь решения.';
+
+export const REQUEST_PRIVATE_ONLY_TEXT =
+  'Запросить доступ можно только в личном чате: откройте чат с ботом и отправьте /start.';
+
+export const REQUEST_PENDING_TEXT = 'Ваш запрос уже на рассмотрении, дождитесь решения.';
+
+export function requestCooldownText(minutesLeft: number): string {
+  return `Новый запрос можно отправить через ${minutesLeft} мин. командой /start.`;
+}
+
+export const ACCESS_GRANTED_TEXT = `Доступ открыт, можно пользоваться ботом.\n\n${COMMANDS_HELP}`;
+
+export const ACCESS_REJECTED_TEXT = 'Администратор отклонил ваш запрос доступа.';
+
+export const ADMIN_ONLY_TEXT = 'Это доступно только администраторам.';
+
+export const ADMIN_PRIVATE_ONLY_TEXT = 'Откройте /admin в личном чате с ботом.';
+
+export const ADMIN_MENU_TEXT = 'Управление доступом';
+
+export const NO_REQUESTS_TEXT = 'Запросов без решения нет.';
+
+export function requestsTitle(count: number): string {
+  return `Запросы без решения (${count})`;
+}
+
+export function usersTitle(count: number): string {
+  return `Пользователи (${count})\n\n👑 главный администратор, 🛡 администратор, ✅ полный доступ, 👁 только просмотр, ⛔ заблокирован`;
+}
+
+export const MAIN_ADMIN_ONLY_TEXT = 'Это доступно только главному администратору.';
+
+export const ADMIN_GRANTED_TEXT =
+  'Вас назначили администратором бота. Управление доступом: /admin.';
+
+export const ADMIN_REVOKED_TEXT =
+  'Вы больше не администратор. Ботом можно пользоваться как раньше.';
+
+export function adminsTitle(count: number): string {
+  return `Администраторы (${count})`;
+}
+
+export const CANDIDATES_TITLE = 'Кого назначить администратором?';
+
+export const NO_CANDIDATES_TEXT = 'Назначить некого: нет обычных пользователей с полным доступом.';
+
+export function roleUnchangedText(isAdmin: boolean): string {
+  return isAdmin ? 'Этот человек уже администратор.' : 'Этот человек не администратор.';
+}
+
+export const CANNOT_CHANGE_ROLE_TEXT = 'Права этого человека изменить нельзя.';
+
+export const USER_NOT_FOUND_TEXT = 'Пользователь не найден.';
+
+export const CANNOT_MODERATE_TEXT = 'Изменить доступ можно только обычному пользователю.';
+
+export const STATUS_UNCHANGED_TEXT = 'Этот статус уже установлен.';
+
+export const REQUEST_ALREADY_DECIDED_TEXT = 'Запрос уже решён';
+
+export function requestOutcome(status: 'pending' | 'approved' | 'rejected'): string {
+  if (status === 'approved') return '✅ Одобрен';
+  if (status === 'rejected') return '❌ Отклонён';
+  return '⏳ Ждёт решения';
+}
+
+export const NOT_DELIVERED_TEXT = '⚠️ Сообщение человеку не доставлено.';
 
 export const EMPTY_LIST_TEXT = 'Идей пока нет. Добавьте первую командой /add.';
 

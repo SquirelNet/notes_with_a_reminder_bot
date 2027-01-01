@@ -6,44 +6,41 @@ import { describe, it } from 'node:test';
 
 import { AccessRepository } from '../src/db/access.ts';
 import { openDatabase } from '../src/db/connection.ts';
-import { AccessService } from '../src/services/access.ts';
 
 describe('AccessRepository', () => {
-  it('возвращает null, пока владелец не назначен', () => {
-    const db = openDatabase(':memory:');
-    try {
-      assert.equal(new AccessRepository(db).getOwner(), null);
-    } finally {
-      db.close();
-    }
-  });
-
-  it('назначает владельца один раз и не перезаписывает первого', () => {
+  it('считает пользователем только записанного в базу', () => {
     const db = openDatabase(':memory:');
     try {
       const repo = new AccessRepository(db);
+      assert.equal(repo.isUser(100), false);
 
-      assert.equal(repo.setOwner(100), true);
-      assert.equal(repo.getOwner(), 100);
+      repo.addUser(100);
+      repo.addUser(100);
 
-      assert.equal(repo.setOwner(200), false);
-      assert.equal(repo.getOwner(), 100);
+      assert.equal(repo.isUser(100), true);
+      assert.equal(repo.isUser(200), false);
+      assert.equal(repo.getMainAdmin(), null);
     } finally {
       db.close();
     }
   });
 
-  it('сохраняет владельца в файле БД между перезапусками', () => {
+  it('записывает главного администратора один раз при повторном запуске', () => {
     const dir = mkdtempSync(join(tmpdir(), 'idea-bot-access-'));
     const dbPath = join(dir, 'ideas.db');
     try {
       const first = openDatabase(dbPath);
-      new AccessRepository(first).setOwner(555);
+      new AccessRepository(first).setMainAdmin(555);
       first.close();
 
       const second = openDatabase(dbPath);
       try {
-        assert.equal(new AccessRepository(second).getOwner(), 555);
+        const repo = new AccessRepository(second);
+        repo.setMainAdmin(555);
+
+        assert.equal(repo.getMainAdmin(), 555);
+        assert.equal(repo.isUser(555), true);
+        assert.equal(second.prepare('SELECT COUNT(*) AS count FROM allowed_users').get()?.count, 1);
       } finally {
         second.close();
       }
@@ -51,55 +48,48 @@ describe('AccessRepository', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-});
 
-describe('AccessService', () => {
-  it('при заданном allowlist допускает только пользователей из списка', () => {
+  it('при смене главного оставляет прежнего пользователем', () => {
     const db = openDatabase(':memory:');
     try {
       const repo = new AccessRepository(db);
-      const access = new AccessService([1, 2], repo);
+      repo.setMainAdmin(1);
 
-      assert.equal(access.isAllowlistConfigured(), true);
-      assert.equal(access.isAllowed(1), true);
-      assert.equal(access.isAllowed(2), true);
-      assert.equal(access.isAllowed(3), false);
-      assert.equal(access.claimOwnershipIfUnconfigured(3), false);
-      assert.equal(repo.getOwner(), null);
+      repo.setMainAdmin(2);
+
+      assert.equal(repo.getMainAdmin(), 2);
+      assert.equal(repo.isUser(1), true);
     } finally {
       db.close();
     }
   });
 
-  it('allowlist имеет приоритет над владельцем из БД', () => {
+  it('отмечает главным уже записанного пользователя', () => {
     const db = openDatabase(':memory:');
     try {
       const repo = new AccessRepository(db);
-      repo.setOwner(42);
+      repo.addUser(7);
 
-      const access = new AccessService([1], repo);
-      assert.equal(access.isAllowed(42), false);
-      assert.equal(access.isAllowed(1), true);
+      repo.setMainAdmin(7);
+
+      assert.equal(repo.getMainAdmin(), 7);
     } finally {
       db.close();
     }
   });
 
-  it('при пустом allowlist допускает только назначенного владельца', () => {
+  it('не допускает двух главных администраторов на уровне схемы', () => {
     const db = openDatabase(':memory:');
     try {
-      const repo = new AccessRepository(db);
-      const access = new AccessService([], repo);
+      new AccessRepository(db).setMainAdmin(1);
 
-      assert.equal(access.isAllowlistConfigured(), false);
-      assert.equal(access.isAllowed(100), false);
-
-      assert.equal(access.claimOwnershipIfUnconfigured(100), true);
-      assert.equal(access.isAllowed(100), true);
-
-      assert.equal(access.claimOwnershipIfUnconfigured(200), false);
-      assert.equal(access.isAllowed(200), false);
-      assert.equal(access.isAllowed(100), true);
+      assert.throws(
+        () =>
+          db.exec(
+            `INSERT INTO allowed_users (telegram_id, added_at, is_main_admin) VALUES (2, 'x', 1)`,
+          ),
+        /UNIQUE constraint failed/,
+      );
     } finally {
       db.close();
     }

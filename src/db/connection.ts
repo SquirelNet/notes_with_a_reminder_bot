@@ -48,6 +48,57 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec(BASELINE_SCHEMA);
     },
   },
+  {
+    version: 2,
+    up(db) {
+      // Частичный уникальный индекс: главный администратор может быть только один.
+      db.exec(`
+        ALTER TABLE allowed_users ADD COLUMN is_main_admin INTEGER NOT NULL DEFAULT 0;
+        CREATE UNIQUE INDEX idx_allowed_users_main_admin
+          ON allowed_users(is_main_admin) WHERE is_main_admin = 1;
+      `);
+    },
+  },
+  {
+    version: 3,
+    up(db) {
+      // Частичный уникальный индекс: у человека не больше одного запроса без решения.
+      db.exec(`
+        ALTER TABLE allowed_users ADD COLUMN name TEXT NOT NULL DEFAULT '';
+        ALTER TABLE allowed_users ADD COLUMN username TEXT;
+        CREATE TABLE access_requests (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          telegram_id INTEGER NOT NULL,
+          name        TEXT    NOT NULL,
+          username    TEXT,
+          status      TEXT    NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending','approved','rejected')),
+          created_at  TEXT    NOT NULL,
+          decided_at  TEXT,
+          decided_by  INTEGER
+        );
+        CREATE UNIQUE INDEX idx_access_requests_pending
+          ON access_requests(telegram_id) WHERE status = 'pending';
+      `);
+    },
+  },
+  {
+    version: 4,
+    up(db) {
+      db.exec(`
+        ALTER TABLE allowed_users ADD COLUMN access TEXT NOT NULL DEFAULT 'full'
+          CHECK (access IN ('full','restricted','blocked'));
+        ALTER TABLE allowed_users ADD COLUMN access_changed_at TEXT;
+      `);
+    },
+  },
+  {
+    version: 5,
+    up(db) {
+      // Назначенные администраторы; главный отмечен отдельно в is_main_admin.
+      db.exec('ALTER TABLE allowed_users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;');
+    },
+  },
 ];
 
 function getUserVersion(db: DatabaseSync): number {

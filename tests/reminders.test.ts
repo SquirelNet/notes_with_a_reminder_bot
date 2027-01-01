@@ -4,12 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { AccessRepository } from '../src/db/access.ts';
 import { openDatabase } from '../src/db/connection.ts';
 import { IdeaRepository } from '../src/db/ideas.ts';
 import { ReminderRepository } from '../src/db/reminders.ts';
 
 function createRepos(now: () => Date) {
   const db = openDatabase(':memory:');
+  const access = new AccessRepository(db, now);
+  access.addUser(1);
+  access.addUser(2);
   return {
     db,
     ideas: new IdeaRepository(db, now),
@@ -154,6 +158,7 @@ describe('ReminderRepository', () => {
       const first = openDatabase(dbPath);
       let ideaId: number;
       try {
+        new AccessRepository(first, now).addUser(1);
         const idea = new IdeaRepository(first, now).create(1, { title: 'Идея' });
         ideaId = idea.id;
         new ReminderRepository(first, now).setForIdea(idea.id, 1, '2026-03-01T12:00:00.000Z');

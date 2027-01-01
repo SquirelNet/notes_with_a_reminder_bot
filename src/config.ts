@@ -1,10 +1,13 @@
 export interface AppConfig {
   botToken: string;
-  allowedUserIds: number[];
+  adminUserId: number;
   dbPath: string;
+  /** Пауза перед повторным запросом доступа, в минутах. */
+  accessRequestCooldownMinutes: number;
 }
 
 export const DEFAULT_DB_PATH = 'data/ideas.db';
+export const DEFAULT_ACCESS_REQUEST_COOLDOWN_MINUTES = 5;
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -24,41 +27,42 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     );
   }
 
-  const allowedUserIds = parseAllowedUserIds(env.ALLOWED_USER_IDS);
-  const isProduction = (env.NODE_ENV ?? '').trim().toLowerCase() === 'production';
-  if (isProduction && allowedUserIds.length === 0) {
-    throw new ConfigError(
-      'ALLOWED_USER_IDS не задан. При NODE_ENV=production укажите Telegram ID разрешённых пользователей, иначе владельцем бота мог бы стать любой первый написавший.',
-    );
-  }
+  const adminUserId = parseAdminUserId(env.ADMIN_USER_ID);
 
   const dbPath = (env.DB_PATH ?? '').trim() || DEFAULT_DB_PATH;
 
-  return { botToken, allowedUserIds, dbPath };
+  const accessRequestCooldownMinutes = parseCooldown(env.ACCESS_REQUEST_COOLDOWN_MINUTES);
+
+  return { botToken, adminUserId, dbPath, accessRequestCooldownMinutes };
 }
 
-/**
- * Разбирает CSV-список числовых Telegram ID. Пустое значение означает «список не задан».
- */
-export function parseAllowedUserIds(raw: string | undefined): number[] {
-  if (raw === undefined) return [];
-  const trimmed = raw.trim();
-  if (trimmed === '') return [];
+function parseCooldown(raw: string | undefined): number {
+  const value = (raw ?? '').trim();
+  if (value === '') return DEFAULT_ACCESS_REQUEST_COOLDOWN_MINUTES;
 
-  const ids: number[] = [];
-  for (const part of trimmed.split(',')) {
-    const token = part.trim();
-    if (token === '') continue;
-    if (!/^\d+$/.test(token)) {
-      throw new ConfigError(
-        `ALLOWED_USER_IDS: «${token}» не является числовым Telegram ID. Укажите ID через запятую, например: 123456789,987654321.`,
-      );
-    }
-    const id = Number(token);
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      throw new ConfigError(`ALLOWED_USER_IDS: «${token}» не является положительным Telegram ID.`);
-    }
-    if (!ids.includes(id)) ids.push(id);
+  const minutes = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(minutes)) {
+    throw new ConfigError(
+      'ACCESS_REQUEST_COOLDOWN_MINUTES: нужно целое число минут от 0. Исправьте строку в файле .env или удалите её, тогда пауза будет 5 минут.',
+    );
   }
-  return ids;
+  return minutes;
+}
+
+const ADMIN_USER_ID_HINT =
+  'В файле .env нужна строка ADMIN_USER_ID=<ваш числовой Telegram ID>. Добавьте или исправьте её и запустите бота снова.';
+
+function parseAdminUserId(raw: string | undefined): number {
+  const value = (raw ?? '').trim();
+  if (value === '') {
+    throw new ConfigError(`ADMIN_USER_ID не задан. ${ADMIN_USER_ID_HINT}`);
+  }
+
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id <= 0) {
+    throw new ConfigError(
+      `ADMIN_USER_ID: нужен один числовой Telegram ID. ${ADMIN_USER_ID_HINT}`,
+    );
+  }
+  return id;
 }
