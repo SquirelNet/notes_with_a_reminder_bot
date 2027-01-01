@@ -19,6 +19,7 @@ import {
   lastCallbackAnswer,
   lastSentText,
   sendMessage,
+  sentMessages,
 } from './helpers.ts';
 
 async function withDbFile(run: (dbPath: string) => Promise<void>): Promise<void> {
@@ -78,7 +79,7 @@ describe('доступ по списку пользователей в базе'
       await clickButton(test.bot, 300, `open:${idea.id}`);
       assert.equal(lastCallbackAnswer(test.api).text, ACCESS_DENIED_TEXT);
       assert.equal(test.api.callsOf('editMessageText').length, 0);
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
 
       assert.equal(test.accessRepo.isUser(300), false);
       assert.equal(test.ideas.listByOwner(300).length, 0);

@@ -4,22 +4,20 @@ import { describe, it } from 'node:test';
 import {
   ADD_SKIP_CALLBACK,
   REMINDER_NOTIFICATION_HEADER,
-  REMIND_BUTTON_TEXT,
-  REMIND_EDIT_BUTTON_TEXT,
   cardKeyboard,
-  formatCard,
-  formatReminderNotification,
+  cardMessage,
   formatReminderTime,
   listMessageText,
   openIdeaCallback,
   remindIdeaCallback,
+  reminderNotification,
   setStatusCallback,
   skipKeyboard,
   truncateText,
 } from '../src/bot/views.ts';
 import type { Idea } from '../src/db/ideas.ts';
 import type { Reminder } from '../src/db/reminders.ts';
-import { STATUS_CODES, STATUS_LIST, type StatusCode } from '../src/domain/status.ts';
+import { STATUS_CODES, type StatusCode } from '../src/domain/status.ts';
 
 function makeIdea(overrides: Partial<Idea> = {}): Idea {
   return {
@@ -55,139 +53,106 @@ describe('formatReminderTime', () => {
   });
 });
 
-describe('formatCard', () => {
-  it('показывает номер, статус, заголовок и описание', () => {
+const pencil = (query: string) => ({
+  type: 'button',
+  button: { text: '✏️', switch_inline_query_current_chat: query },
+});
+
+const paragraph = (text: unknown) => ({ type: 'paragraph', text });
+
+describe('cardMessage', () => {
+  it('Карточка с описанием', () => {
     const idea = makeIdea({ id: 12, title: 'Бот для идей', description: 'MVP на Node.js' });
-    assert.equal(formatCard(idea), '#12 · 🆕 Новая\nБот для идей\n\nMVP на Node.js');
+
+    assert.deepEqual(cardMessage(idea), {
+      blocks: [
+        paragraph('#12 · 🆕 Новая'),
+        paragraph([
+          'Бот для идей',
+          ' ',
+          pencil('#12 заголовок: Бот для идей'),
+          '\n\n',
+          'MVP на Node.js',
+          ' ',
+          pencil('#12 описание: MVP на Node.js'),
+        ]),
+      ],
+    });
   });
 
-  it('не выводит пустой блок описания, если описания нет', () => {
-    const idea = makeIdea({ id: 1, status: 'in_progress', title: 'Бот для идей' });
-    assert.equal(formatCard(idea), '#1 · 🔨 В работе\nБот для идей');
+  it('Карточка без описания', () => {
+    for (const description of ['', '   \n  ']) {
+      const card = cardMessage(makeIdea({ description }));
+
+      assert.deepEqual(card.blocks?.[1], paragraph([
+        'Бот для идей',
+        ' ',
+        pencil('#1 заголовок: Бот для идей'),
+        '\n\n',
+        'Без описания',
+        ' ',
+        pencil('#1 описание: '),
+      ]));
+    }
   });
 
-  it('считает описание из одних пробелов отсутствующим', () => {
-    const idea = makeIdea({ description: '   \n  ' });
-    assert.equal(formatCard(idea), '#1 · 🆕 Новая\nБот для идей');
-  });
-
-  it('показывает строку напоминания под описанием', () => {
-    const idea = makeIdea({ description: 'MVP на Node.js' });
-    const reminder = makeReminder(idea.id);
-
-    assert.equal(
-      formatCard(idea, reminder),
-      '#1 · 🆕 Новая\nБот для идей\n\nMVP на Node.js\n\n⏰ Напоминание: 01.03.2026, 18:30',
-    );
-  });
-
-  it('показывает строку напоминания и без описания', () => {
-    const idea = makeIdea({ title: 'Без описания' });
-    assert.equal(
-      formatCard(idea, makeReminder(idea.id)),
-      '#1 · 🆕 Новая\nБез описания\n\n⏰ Напоминание: 01.03.2026, 18:30',
-    );
-  });
-
-  it('не показывает строку напоминания при null или undefined', () => {
+  it('Карточка с активным напоминанием', () => {
     const idea = makeIdea();
-    assert.equal(formatCard(idea, null), formatCard(idea));
-    assert.equal(formatCard(idea, undefined), formatCard(idea));
+    const card = cardMessage(idea, { reminder: makeReminder(idea.id) });
+
+    assert.deepEqual(card.blocks?.[2], paragraph('⏰ Напоминание: 01.03.2026, 18:30'));
+  });
+
+  it('Карточка без напоминания', () => {
+    const idea = makeIdea();
+
+    assert.equal(cardMessage(idea, { reminder: null }).blocks?.length, 2);
+    assert.deepEqual(cardMessage(idea, { reminder: null }), cardMessage(idea));
+  });
+
+  it('Карточка при ограниченном доступе', () => {
+    assert.deepEqual(cardMessage(makeIdea(), { canEdit: false }).blocks?.[1], paragraph(['Бот для идей']));
+    assert.deepEqual(
+      cardMessage(makeIdea({ description: 'Текст' }), { canEdit: false }).blocks?.[1],
+      paragraph(['Бот для идей', '\n\n', 'Текст']),
+    );
   });
 });
 
-describe('formatReminderNotification', () => {
-  it('содержит шапку напоминания и карточку идеи с актуальным статусом', () => {
+describe('reminderNotification', () => {
+  it('Карточка в напоминании', () => {
     const idea = makeIdea({ id: 7, status: 'done', title: 'Готовая идея', description: 'Описание' });
 
-    const text = formatReminderNotification(idea);
-
-    assert.equal(text, `${REMINDER_NOTIFICATION_HEADER}\n\n${formatCard(idea)}`);
-    assert.equal(text, '⏰ Напоминание!\n\n#7 · ✅ Реализована\nГотовая идея\n\nОписание');
-    assert.ok(!text.includes('⏰ Напоминание:'));
+    assert.deepEqual(reminderNotification(idea), {
+      blocks: [paragraph(REMINDER_NOTIFICATION_HEADER), ...(cardMessage(idea).blocks ?? [])],
+    });
   });
 });
 
 describe('cardKeyboard', () => {
-  it('содержит кнопки всех статусов, кроме текущего, с подписями статусов', () => {
-    const idea = makeIdea({ id: 5, status: 'in_progress' });
-    const buttons = cardKeyboard(idea).inline_keyboard.flat();
-    const statusButtons = buttons.filter((button) => button.callback_data.startsWith('status:'));
-
-    assert.equal(statusButtons.length, 4);
-    assert.ok(
-      statusButtons.every((button) => button.callback_data !== setStatusCallback(5, 'in_progress')),
-    );
-    assert.ok(statusButtons.every((button) => !button.text.includes('В работе')));
-
-    const expectedLabels = STATUS_LIST.filter((meta) => meta.code !== 'in_progress').map(
-      (meta) => `${meta.emoji} ${meta.label}`,
-    );
-    assert.deepEqual(
-      statusButtons.map((button) => button.text),
-      expectedLabels,
-    );
-    assert.deepEqual(
-      statusButtons.map((button) => button.callback_data),
-      ['status:5:new', 'status:5:done', 'status:5:deferred', 'status:5:dropped'],
-    );
-  });
-
-  it('раскладывает кнопки статусов по две в ряд и добавляет кнопку напоминания отдельным рядом', () => {
-    const keyboard = cardKeyboard(makeIdea({ id: 5, status: 'new' }));
-    assert.deepEqual(
-      keyboard.inline_keyboard.map((row) => row.length),
-      [2, 2, 1],
-    );
-    assert.deepEqual(keyboard.inline_keyboard[2], [
-      { text: REMIND_BUTTON_TEXT, callback_data: 'remind:5' },
+  it('один ряд значков: статусы, кроме текущего, и напоминание', () => {
+    assert.deepEqual(cardKeyboard(makeIdea({ id: 5, status: 'in_progress' })).inline_keyboard, [
+      [
+        { text: '🆕', callback_data: 'status:5:new' },
+        { text: '✅', callback_data: 'status:5:done' },
+        { text: '⏸', callback_data: 'status:5:deferred' },
+        { text: '🗑', callback_data: 'status:5:dropped' },
+        { text: '⏰', callback_data: 'remind:5' },
+      ],
     ]);
   });
 
-  it('без напоминания показывает кнопку «⏰ Напомнить»', () => {
-    const buttons = cardKeyboard(makeIdea({ id: 5 })).inline_keyboard.flat();
-    const remindButtons = buttons.filter((button) => button.callback_data.startsWith('remind:'));
-
-    assert.deepEqual(remindButtons, [
-      { text: REMIND_BUTTON_TEXT, callback_data: remindIdeaCallback(5) },
-    ]);
-    assert.equal(REMIND_BUTTON_TEXT, '⏰ Напомнить');
-  });
-
-  it('с активным напоминанием показывает кнопку «⏰ Изменить напоминание»', () => {
-    const idea = makeIdea({ id: 5, status: 'done' });
-    const buttons = cardKeyboard(idea, makeReminder(5)).inline_keyboard.flat();
-    const remindButtons = buttons.filter((button) => button.callback_data.startsWith('remind:'));
-
-    assert.deepEqual(remindButtons, [
-      { text: REMIND_EDIT_BUTTON_TEXT, callback_data: remindIdeaCallback(5) },
-    ]);
-    assert.equal(REMIND_EDIT_BUTTON_TEXT, '⏰ Изменить напоминание');
-
-    const statusButtons = buttons.filter((button) => button.callback_data.startsWith('status:'));
-    assert.equal(statusButtons.length, STATUS_CODES.length - 1);
-    assert.ok(statusButtons.every((button) => button.callback_data !== setStatusCallback(5, 'done')));
-  });
-
-  it('при null-напоминании ведёт себя как без напоминания', () => {
-    const idea = makeIdea({ id: 5 });
-    assert.deepEqual(cardKeyboard(idea, null), cardKeyboard(idea));
-  });
-
-  it('для любого статуса скрывает кнопку именно текущего статуса', () => {
+  it('Текущий статус не предлагается', () => {
     for (const status of STATUS_CODES) {
       const buttons = cardKeyboard(makeIdea({ id: 7, status })).inline_keyboard.flat();
-      const statusButtons = buttons.filter((button) => button.callback_data.startsWith('status:'));
-      assert.equal(statusButtons.length, STATUS_CODES.length - 1, status);
       assert.equal(buttons.length, STATUS_CODES.length, status);
       assert.ok(
-        statusButtons.every((button) => button.callback_data !== setStatusCallback(7, status)),
+        buttons.every((button) => button.callback_data !== setStatusCallback(7, status)),
         status,
       );
     }
   });
 });
-
 describe('truncateText', () => {
   it('возвращает короткий текст без изменений', () => {
     assert.equal(truncateText('Идея', 10), 'Идея');

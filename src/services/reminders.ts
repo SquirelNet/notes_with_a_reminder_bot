@@ -1,6 +1,6 @@
 import type { Bot } from 'grammy';
 
-import { cardKeyboard, formatReminderNotification } from '../bot/views.ts';
+import { cardKeyboard, reminderNotification } from '../bot/views.ts';
 import type { ReminderRepository } from '../db/reminders.ts';
 
 export const REMINDER_POLL_INTERVAL_MS = 15_000;
@@ -28,7 +28,7 @@ export async function sendDueReminders(
 
   for (const { reminder, idea } of due) {
     try {
-      await bot.api.sendMessage(reminder.ownerId, formatReminderNotification(idea), {
+      await bot.api.sendRichMessage(reminder.ownerId, reminderNotification(idea), {
         reply_markup: cardKeyboard(idea),
       });
     } catch (error) {

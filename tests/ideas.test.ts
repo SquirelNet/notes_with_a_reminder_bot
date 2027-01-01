@@ -149,4 +149,33 @@ describe('IdeaRepository', () => {
       db.close();
     }
   });
+
+  it('меняет заголовок или описание, не трогая остальное', () => {
+    const { db, repo, advance } = createTestContext();
+    try {
+      const idea = repo.create(1, { title: 'Было', description: 'Старое' });
+      advance(60_000);
+
+      const renamed = repo.updateText(idea.id, 1, 'title', 'Стало');
+      assert.deepEqual(renamed, { ...idea, title: 'Стало', updatedAt: '2026-01-01T10:01:00.000Z' });
+
+      const rewritten = repo.updateText(idea.id, 1, 'description', 'Новое');
+      assert.deepEqual(rewritten, { ...renamed, description: 'Новое' });
+    } finally {
+      db.close();
+    }
+  });
+
+  it('не позволяет чужому владельцу изменить текст идеи', () => {
+    const { db, repo } = createTestContext();
+    try {
+      const idea = repo.create(1, { title: 'Идея' });
+
+      assert.equal(repo.updateText(idea.id, 2, 'title', 'Чужое'), null);
+      assert.equal(repo.updateText(999, 1, 'description', 'Чужое'), null);
+      assert.deepEqual(repo.getByIdForOwner(idea.id, 1), idea);
+    } finally {
+      db.close();
+    }
+  });
 });

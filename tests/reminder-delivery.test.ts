@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import {
   REMIND_BUTTON_TEXT,
   cardKeyboard,
-  formatReminderNotification,
   type InlineKeyboardMarkup,
 } from '../src/bot/views.ts';
 import {
@@ -12,7 +11,12 @@ import {
   startReminderScheduler,
   type ReminderScheduler,
 } from '../src/services/reminders.ts';
-import { createTestBot } from './helpers.ts';
+import {
+  createTestBot,
+  notificationText,
+  messageText,
+  sentMessages,
+} from './helpers.ts';
 
 const START_ISO = '2026-03-01T10:00:00.000Z';
 
@@ -48,7 +52,7 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(result, { sent: 0, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
       assert.equal(
         test.reminders.getForIdea(idea.id, 1)?.remindAt,
         '2026-03-01T12:00:00.000Z',
@@ -75,19 +79,19 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(result, { sent: 1, failed: 0 });
-      const send = test.api.lastCall('sendMessage');
+      const send = sentMessages(test.api).at(-1);
       assert.ok(send);
       assert.equal(send.payload.chat_id, 1);
       assert.equal(
-        send.payload.text,
-        '⏰ Напоминание!\n\n#1 · 🔨 В работе\nИдея\n\nОписание',
+        messageText(send.payload),
+        '⏰ Напоминание!\n#1 · 🔨 В работе\nИдея ✏️\n\nОписание ✏️',
       );
-      assert.equal(send.payload.text, formatReminderNotification(updated));
-      assert.ok(!String(send.payload.text).includes('⏰ Напоминание:'));
+      assert.equal(messageText(send.payload), notificationText(updated));
+      assert.ok(!messageText(send.payload).includes('⏰ Напоминание:'));
       assert.deepEqual(send.payload.reply_markup, cardKeyboard(updated));
 
       const keyboard = send.payload.reply_markup as InlineKeyboardMarkup;
-      const reminderButton = keyboard.inline_keyboard.at(-1)?.[0];
+      const reminderButton = keyboard.inline_keyboard.at(-1)?.at(-1);
       assert.equal(reminderButton?.text, REMIND_BUTTON_TEXT);
       assert.equal(reminderButton?.callback_data, `remind:${idea.id}`);
 
@@ -111,7 +115,7 @@ describe('sendDueReminders', () => {
         new Date('2026-03-01T12:00:00.000Z'),
       );
       assert.deepEqual(first, { sent: 1, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 1);
+      assert.equal(sentMessages(test.api).length, 1);
 
       test.api.clear();
       const second = await sendDueReminders(
@@ -120,7 +124,7 @@ describe('sendDueReminders', () => {
         new Date('2026-03-01T12:05:00.000Z'),
       );
       assert.deepEqual(second, { sent: 0, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
     } finally {
       test.close();
     }
@@ -140,7 +144,7 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(result, { sent: 1, failed: 0 });
-      assert.ok(String(test.api.lastCall('sendMessage')?.payload.text).includes('Реализована'));
+      assert.ok(messageText(sentMessages(test.api).at(-1)!.payload).includes('Реализована'));
     } finally {
       test.close();
     }
@@ -159,7 +163,7 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(result, { sent: 0, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
       assert.ok(test.reminders.getForIdea(idea.id, 3));
     } finally {
       test.close();
@@ -181,7 +185,7 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(result, { sent: 1, failed: 0 });
-      assert.equal(test.api.lastCall('sendMessage')?.payload.chat_id, 3);
+      assert.equal(sentMessages(test.api).at(-1)?.payload.chat_id, 3);
       assert.equal(test.reminders.getForIdea(idea.id, 3), null);
     } finally {
       test.close();
@@ -204,15 +208,15 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(result, { sent: 2, failed: 0 });
-      const sends = test.api.callsOf('sendMessage');
+      const sends = sentMessages(test.api);
       assert.equal(sends.length, 2);
       assert.deepEqual(
         sends.map((call) => call.payload.chat_id),
         [1, 2],
       );
-      assert.ok(String(sends[0].payload.text).includes('Идея пользователя 1'));
-      assert.ok(String(sends[0].payload.text).startsWith('⏰ Напоминание!'));
-      assert.ok(String(sends[1].payload.text).includes('Идея пользователя 2'));
+      assert.ok(messageText(sends[0].payload).includes('Идея пользователя 1'));
+      assert.ok(messageText(sends[0].payload).startsWith('⏰ Напоминание!'));
+      assert.ok(messageText(sends[1].payload).includes('Идея пользователя 2'));
       assert.deepEqual(test.reminders.listDue('2026-03-01T15:00:00.000Z'), []);
     } finally {
       test.close();
@@ -233,7 +237,7 @@ describe('sendDueReminders', () => {
         new Date('2026-03-01T11:00:00.000Z'),
       );
       assert.deepEqual(atOldDue, { sent: 0, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 0);
+      assert.equal(sentMessages(test.api).length, 0);
       assert.equal(
         test.reminders.getForIdea(idea.id, 1)?.remindAt,
         '2026-03-01T13:00:00.000Z',
@@ -245,10 +249,10 @@ describe('sendDueReminders', () => {
         new Date('2026-03-01T13:00:00.000Z'),
       );
       assert.deepEqual(atNewDue, { sent: 1, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 1);
+      assert.equal(sentMessages(test.api).length, 1);
       assert.equal(
-        test.api.lastCall('sendMessage')?.payload.text,
-        formatReminderNotification(idea),
+        messageText(sentMessages(test.api).at(-1)!.payload),
+        notificationText(idea),
       );
       assert.equal(test.reminders.getForIdea(idea.id, 1), null);
     } finally {
@@ -278,7 +282,7 @@ describe('sendDueReminders', () => {
       }
 
       assert.deepEqual(first, { sent: 0, failed: 1 });
-      assert.equal(test.api.callsOf('sendMessage').length, 1);
+      assert.equal(sentMessages(test.api).length, 1);
       assert.ok(test.reminders.getForIdea(idea.id, 1));
       assert.equal(test.reminders.listDue('2026-03-01T12:00:00.000Z').length, 1);
 
@@ -291,10 +295,10 @@ describe('sendDueReminders', () => {
       );
 
       assert.deepEqual(second, { sent: 1, failed: 0 });
-      assert.equal(test.api.callsOf('sendMessage').length, 1);
+      assert.equal(sentMessages(test.api).length, 1);
       assert.equal(
-        test.api.lastCall('sendMessage')?.payload.text,
-        formatReminderNotification(idea),
+        messageText(sentMessages(test.api).at(-1)!.payload),
+        notificationText(idea),
       );
       assert.equal(test.reminders.getForIdea(idea.id, 1), null);
     } finally {
@@ -319,26 +323,26 @@ describe('startReminderScheduler', () => {
 
       await waitFor(
         () =>
-          test.api.callsOf('sendMessage').length === 1 &&
+          sentMessages(test.api).length === 1 &&
           test.reminders.getForIdea(first.id, 1) === null,
       );
-      assert.ok(String(test.api.callsOf('sendMessage')[0].payload.text).includes('Первая'));
+      assert.ok(messageText(sentMessages(test.api)[0]!.payload).includes('Первая'));
 
       const second = test.ideas.create(1, { title: 'Вторая' });
       test.reminders.setForIdea(second.id, 1, '2026-03-01T10:00:00.000Z');
       await waitFor(
         () =>
-          test.api.callsOf('sendMessage').length === 2 &&
+          sentMessages(test.api).length === 2 &&
           test.reminders.getForIdea(second.id, 1) === null,
       );
-      assert.ok(String(test.api.callsOf('sendMessage')[1].payload.text).includes('Вторая'));
+      assert.ok(messageText(sentMessages(test.api)[1]!.payload).includes('Вторая'));
 
       scheduler.stop();
       scheduler.stop();
       const third = test.ideas.create(1, { title: 'Третья' });
       test.reminders.setForIdea(third.id, 1, '2026-03-01T10:00:00.000Z');
       await new Promise((resolve) => setTimeout(resolve, 80));
-      assert.equal(test.api.callsOf('sendMessage').length, 2);
+      assert.equal(sentMessages(test.api).length, 2);
       assert.ok(test.reminders.getForIdea(third.id, 1));
     } finally {
       scheduler?.stop();
@@ -364,12 +368,12 @@ describe('startReminderScheduler', () => {
 
       await waitFor(
         () =>
-          test.api.callsOf('sendMessage').length === 1 &&
+          sentMessages(test.api).length === 1 &&
           test.reminders.getForIdea(idea.id, 1) === null,
       );
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      assert.equal(test.api.callsOf('sendMessage').length, 1);
+      assert.equal(sentMessages(test.api).length, 1);
       assert.equal(test.reminders.getForIdea(idea.id, 1), null);
     } finally {
       scheduler?.stop();

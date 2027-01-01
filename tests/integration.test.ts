@@ -11,7 +11,7 @@ import {
   WELCOME_TEXT,
   addDescriptionPrompt,
 } from '../src/bot/texts.ts';
-import { formatCard } from '../src/bot/views.ts';
+
 import {
   clickButton,
   createTestBot,
@@ -21,6 +21,7 @@ import {
   listItems,
   sendMessage,
   sentLists,
+  cardText,
 } from './helpers.ts';
 
 describe('интеграционный сценарий альфы', () => {
@@ -48,7 +49,7 @@ describe('интеграционный сценарий альфы', () => {
       assert.equal(withDescription.title, 'Идея с описанием');
       assert.equal(withDescription.description, 'Подробное описание идеи');
       assert.equal(withDescription.status, 'new');
-      assert.equal(lastSentText(first.api), formatCard(withDescription));
+      assert.equal(lastSentText(first.api), cardText(withDescription));
 
       // Идея без описания
       first.api.clear();
@@ -60,7 +61,7 @@ describe('интеграционный сценарий альфы', () => {
       const withoutDescription = first.ideas.listByOwner(1)[0];
       assert.equal(withoutDescription.title, 'Идея без описания');
       assert.equal(withoutDescription.description, '');
-      assert.equal(lastEditedText(first.api), formatCard(withoutDescription));
+      assert.equal(lastEditedText(first.api), cardText(withoutDescription));
 
       // /list показывает обе идеи от новых к старым
       first.api.clear();
@@ -76,7 +77,7 @@ describe('интеграционный сценарий альфы', () => {
       first.api.clear();
       await clickButton(first.bot, 1, `open:${withDescription.id}`, { messageId: 900 });
       assert.equal(first.api.callsOf('answerCallbackQuery').length, 1);
-      assert.equal(lastEditedText(first.api), formatCard(withDescription));
+      assert.equal(lastEditedText(first.api), cardText(withDescription));
       assert.ok(lastEditedText(first.api).includes('Подробное описание идеи'));
 
       // Смена статуса: новая → в работе → реализована
@@ -117,7 +118,7 @@ describe('интеграционный сценарий альфы', () => {
         const card = lastEditedText(second.api);
         assert.ok(card.includes('✅ Реализована'));
         assert.ok(card.includes('Подробное описание идеи'));
-        assert.equal(card, formatCard(second.ideas.getByIdForOwner(withDescription.id, 1)!));
+        assert.equal(card, cardText(second.ideas.getByIdForOwner(withDescription.id, 1)!));
       } finally {
         second.close();
       }

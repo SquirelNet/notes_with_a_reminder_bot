@@ -25,6 +25,7 @@ import {
   textsTo,
   type TestBot,
   sentLists,
+  sentMessages,
 } from './helpers.ts';
 
 const ADMIN = 1;
@@ -67,7 +68,7 @@ describe('раздел «Пользователи»', () => {
       await sendMessage(test.bot, USER, '/list', { from: { first_name: 'Борис' } });
       await sendMessage(test.bot, ADMIN, '/admin', { from: { first_name: 'Анна' } });
       assert.ok(
-        buttonsOf(test.api.lastCall('sendMessage')?.payload).some(
+        buttonsOf(sentMessages(test.api).at(-1)?.payload).some(
           (b) => b.callback_data === 'admin:users:0',
         ),
       );

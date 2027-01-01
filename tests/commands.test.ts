@@ -7,7 +7,14 @@ import {
   UNKNOWN_INPUT_TEXT,
   WELCOME_TEXT,
 } from '../src/bot/texts.ts';
-import { createTestBot, lastSentText, listItems, sendMessage, sentLists } from './helpers.ts';
+import {
+  createTestBot,
+  lastSentText,
+  listItems,
+  sendMessage,
+  sentLists,
+  sentMessages,
+} from './helpers.ts';
 
 describe('команды /start и /help', () => {
   it('/start приветствует и перечисляет команды', async () => {
@@ -15,7 +22,7 @@ describe('команды /start и /help', () => {
     try {
       await sendMessage(test.bot, 1, '/start');
 
-      const payload = test.api.lastCall('sendMessage')?.payload;
+      const payload = sentMessages(test.api).at(-1)?.payload;
       assert.equal(payload?.text, WELCOME_TEXT);
       assert.equal(payload?.chat_id, 1);
       for (const command of ['/add', '/list', '/help', '/cancel']) {
@@ -47,7 +54,7 @@ describe('команда /list', () => {
     try {
       await sendMessage(test.bot, 1, '/list');
 
-      const payload = test.api.lastCall('sendMessage')?.payload;
+      const payload = sentMessages(test.api).at(-1)?.payload;
       assert.equal(payload?.text, EMPTY_LIST_TEXT);
       assert.equal(payload?.reply_markup, undefined);
     } finally {
