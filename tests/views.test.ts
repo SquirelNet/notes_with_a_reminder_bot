@@ -3,16 +3,13 @@ import { describe, it } from 'node:test';
 
 import {
   ADD_SKIP_CALLBACK,
-  LIST_LIMIT,
   REMINDER_NOTIFICATION_HEADER,
   REMIND_BUTTON_TEXT,
   REMIND_EDIT_BUTTON_TEXT,
-  TITLE_BUTTON_MAX_LENGTH,
   cardKeyboard,
   formatCard,
   formatReminderNotification,
   formatReminderTime,
-  listKeyboard,
   listMessageText,
   openIdeaCallback,
   remindIdeaCallback,
@@ -188,38 +185,6 @@ describe('cardKeyboard', () => {
         status,
       );
     }
-  });
-});
-
-describe('listKeyboard', () => {
-  it('показывает не более 20 идей, по одной кнопке в ряд', () => {
-    const ideas = Array.from({ length: 25 }, (_, index) =>
-      makeIdea({ id: index + 1, title: `Идея ${index + 1}` }),
-    );
-
-    const keyboard = listKeyboard(ideas);
-
-    assert.equal(keyboard.inline_keyboard.length, LIST_LIMIT);
-    assert.ok(keyboard.inline_keyboard.every((row) => row.length === 1));
-    assert.deepEqual(keyboard.inline_keyboard[0][0], {
-      text: '🆕 Идея 1',
-      callback_data: openIdeaCallback(1),
-    });
-    assert.equal(keyboard.inline_keyboard[19][0].callback_data, openIdeaCallback(20));
-  });
-
-  it('использует эмодзи статуса и обрезает длинный заголовок', () => {
-    const longTitle = 'Очень длинный заголовок идеи, который не помещается в кнопку целиком';
-    const [button] = listKeyboard([makeIdea({ status: 'done', title: longTitle })]).inline_keyboard[0];
-
-    assert.equal(button.text, `✅ ${longTitle.slice(0, TITLE_BUTTON_MAX_LENGTH - 1)}…`);
-    assert.equal(Array.from(button.text.replace('✅ ', '')).length, TITLE_BUTTON_MAX_LENGTH);
-    assert.equal(button.callback_data, 'open:1');
-  });
-
-  it('не трогает короткий заголовок', () => {
-    const [button] = listKeyboard([makeIdea({ status: 'deferred', title: 'Короткая' })]).inline_keyboard[0];
-    assert.equal(button.text, '⏸ Короткая');
   });
 });
 

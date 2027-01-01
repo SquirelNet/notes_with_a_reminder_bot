@@ -7,12 +7,7 @@ import {
   UNKNOWN_INPUT_TEXT,
   WELCOME_TEXT,
 } from '../src/bot/texts.ts';
-import {
-  listKeyboard,
-  listMessageText,
-  type InlineKeyboardMarkup,
-} from '../src/bot/views.ts';
-import { createTestBot, lastSentText, sendMessage } from './helpers.ts';
+import { createTestBot, lastSentText, listItems, sendMessage, sentLists } from './helpers.ts';
 
 describe('команды /start и /help', () => {
   it('/start приветствует и перечисляет команды', async () => {
@@ -60,56 +55,6 @@ describe('команда /list', () => {
     }
   });
 
-  it('показывает идеи кнопками со статусами от новых к старым', async () => {
-    const test = createTestBot({ users: [1] });
-    try {
-      const first = test.ideas.create(1, { title: 'Первая' });
-      const second = test.ideas.create(1, { title: 'Вторая' });
-      test.ideas.updateStatus(second.id, 1, 'in_progress');
-      test.api.clear();
-
-      await sendMessage(test.bot, 1, '/list');
-
-      const payload = test.api.lastCall('sendMessage')?.payload;
-      assert.equal(payload?.text, listMessageText(2));
-      assert.deepEqual(payload?.reply_markup, listKeyboard(test.ideas.listByOwner(1)));
-
-      const keyboard = payload?.reply_markup as InlineKeyboardMarkup;
-      const buttons = keyboard.inline_keyboard.map((row) => row[0]);
-      assert.deepEqual(
-        buttons.map((button) => button.callback_data),
-        [`open:${second.id}`, `open:${first.id}`],
-      );
-      assert.deepEqual(
-        buttons.map((button) => button.text),
-        ['🔨 Вторая', '🆕 Первая'],
-      );
-    } finally {
-      test.close();
-    }
-  });
-
-  it('ограничивает список 20 самыми новыми идеями', async () => {
-    const test = createTestBot({ users: [1] });
-    try {
-      for (let index = 1; index <= 25; index += 1) {
-        test.ideas.create(1, { title: `Идея ${index}` });
-      }
-      test.api.clear();
-
-      await sendMessage(test.bot, 1, '/list');
-
-      const payload = test.api.lastCall('sendMessage')?.payload;
-      assert.equal(payload?.text, listMessageText(20));
-      const keyboard = payload?.reply_markup as InlineKeyboardMarkup;
-      assert.equal(keyboard.inline_keyboard.length, 20);
-      assert.equal(keyboard.inline_keyboard[0][0].text, '🆕 Идея 25');
-      assert.equal(keyboard.inline_keyboard[19][0].text, '🆕 Идея 6');
-    } finally {
-      test.close();
-    }
-  });
-
   it('показывает только идеи текущего пользователя', async () => {
     const test = createTestBot({ users: [1, 2] });
     try {
@@ -120,10 +65,11 @@ describe('команда /list', () => {
 
       test.api.clear();
       await sendMessage(test.bot, 2, '/list');
-      const payload = test.api.lastCall('sendMessage')?.payload;
-      assert.equal(payload?.text, listMessageText(1));
-      const keyboard = payload?.reply_markup as InlineKeyboardMarkup;
-      assert.equal(keyboard.inline_keyboard[0][0].text, '🆕 Чужая идея');
+      const [html] = sentLists(test.api);
+      assert.deepEqual(
+        listItems(html).map((item) => item.title),
+        ['Чужая идея'],
+      );
     } finally {
       test.close();
     }

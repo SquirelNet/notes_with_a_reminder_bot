@@ -24,6 +24,7 @@ import {
   sendMessage,
   textsTo,
   type TestBot,
+  sentLists,
 } from './helpers.ts';
 
 const ADMIN = 1;
@@ -158,7 +159,7 @@ describe('ограничение доступа', () => {
       await restrict(test);
 
       await sendMessage(test.bot, USER, '/list');
-      assert.equal(lastTextTo(test.api, USER), 'Ваши идеи (1)');
+      assert.ok(sentLists(test.api).at(-1)?.startsWith('<p>Ваши идеи (1)</p>'));
       await clickButton(test.bot, USER, `open:${idea.id}`);
       assert.match(lastEditedText(test.api), /Моя идея/);
     }));
@@ -233,7 +234,7 @@ describe('блокировка', () => {
       await restore(test);
 
       await sendMessage(test.bot, USER, '/list');
-      assert.equal(lastTextTo(test.api, USER), 'Ваши идеи (1)');
+      assert.ok(sentLists(test.api).at(-1)?.startsWith('<p>Ваши идеи (1)</p>'));
       assert.ok(test.reminders.getForIdea(idea.id, USER));
     }));
 });

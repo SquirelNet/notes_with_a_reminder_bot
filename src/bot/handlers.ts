@@ -13,8 +13,7 @@ import {
   cardKeyboard,
   formatCard,
   formatReminderTime,
-  listKeyboard,
-  listMessageText,
+  listMessages,
   skipKeyboard,
   truncateText,
 } from './views.ts';
@@ -116,7 +115,9 @@ export function registerHandlers(bot: Bot, deps: HandlerDeps): void {
       await ctx.reply(texts.EMPTY_LIST_TEXT);
       return;
     }
-    await ctx.reply(listMessageText(list.length), { reply_markup: listKeyboard(list) });
+    for (const html of listMessages(list)) {
+      await ctx.replyWithRichMessage({ html, skip_entity_detection: true });
+    }
   });
 
   bot.command('add', async (ctx) => {
